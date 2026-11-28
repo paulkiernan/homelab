@@ -7,3 +7,19 @@ tasks:
     cmds:
       - kubectl config set-cluster admin@paulynomial --server=https://homelab-k8s-api.border-enigmatic.ts.net:6443 --insecure-skip-tls-verify=true
       - echo "Kubeconfig updated to use Tailscale endpoint"
+
+  ca-cert:
+    desc: Export the tailnet root CA certificate (public part only) for installing on devices
+    vars:
+      OUT: "{{.PRIVATE_DIR}}/tailnet-root-ca.crt"
+    cmds:
+      - mkdir -p {{.PRIVATE_DIR}}
+      # tls.crt only. The Secret also holds the root's private key, which must
+      # never leave the cluster.
+      - kubectl -n cert-manager get secret tailnet-root-ca -o jsonpath='{.data.tls\.crt}' | base64 -d > {{.OUT}}
+      - openssl x509 -in {{.OUT}} -noout -subject -enddate -fingerprint -sha256
+      - openssl x509 -in {{.OUT}} -noout -text | grep -A4 "Name Constraints"
+      - echo "Wrote {{.OUT}}. Install it on each device (see infrastructure/cert-manager/manifests/tailnet-ca.yaml)."
+    preconditions:
+      - msg: The tailnet root CA does not exist yet; cert-manager creates it once tailnet-ca.yaml is synced
+        sh: kubectl -n cert-manager get secret tailnet-root-ca

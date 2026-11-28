@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - cloudflare-secret.sops.yaml
   - clusterissuer.yaml
+  - tailnet-ca.yaml

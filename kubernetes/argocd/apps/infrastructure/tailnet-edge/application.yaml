@@ -1,0 +1,144 @@
+---
+# The tailnet edge: a second Traefik that terminates TLS for tailnet names with
+# certificates from the private `tailnet-ca` ClusterIssuer, so both
+# https://music/ and https://music.border-enigmatic.ts.net/ are valid on devices
+# that trust that root.
+#
+# Path for one name, using music as the example:
+#   device `music` (an operator proxy made by a tailscale.com/expose ExternalName
+#   Service in the app's namespace)
+#     -> DNAT to an edge pod IP (the ExternalName points at the headless Service
+#        in manifests/edge-pods.yaml)
+#     -> this Traefik on :80/:443, routing by Host
+#     -> the app's ClusterIP Service.
+#
+# It targets pod IPs, not a ClusterIP, on purpose. The L4 path from an operator
+# proxy to a ClusterIP does not work in this cluster: traefik.border-enigmatic.ts.net
+# (infrastructure/traefik/manifests/tailscale-svc.yaml) times out, while the
+# DNS-name path that homelab-k8s-api uses works. With nftables the proxy DNATs
+# only to the first address it resolves, so traffic goes to one edge pod at a
+# time and follows when that pod is replaced.
+#
+# Because DNAT keeps the port, Traefik listens on 80 and 443 in the pod, so it
+# needs NET_BIND_SERVICE (the chart's documented way to do this, still
+# non-root).
+#
+# Separate from the LAN/public Traefik so that a tailnet-only app (paperless,
+# for example) can never pick up a router on the LAN LoadBalancer IP. That
+# depends on the main Traefik watching only the `traefik` IngressClass
+# (infrastructure/traefik/application.yaml).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tailnet-edge
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  sources:
+    - repoURL: https://helm.traefik.io/traefik
+      # Keep in step with infrastructure/traefik.
+      targetRevision: 42.4.3
+      chart: traefik
+      helm:
+        # The main Traefik app owns the CRDs.
+        skipCrds: true
+        valuesObject:
+          deployment:
+            enabled: true
+            kind: Deployment
+            replicas: 2
+          podDisruptionBudget:
+            enabled: true
+            maxUnavailable: 1
+          global:
+            checkNewVersion: false
+            sendAnonymousUsage: false
+          ingressClass:
+            enabled: true
+            isDefaultClass: false
+            name: traefik-tailnet
+          ingressRoute:
+            dashboard:
+              enabled: false
+          providers:
+            # Plain Ingresses only. With the CRD provider on, this instance
+            # would also load every IngressRoute and Middleware in the cluster.
+            kubernetesCRD:
+              enabled: false
+            kubernetesIngress:
+              enabled: true
+              ingressClass: traefik-tailnet
+              # No LoadBalancer Service to copy an address from, so write a
+              # fixed one. ArgoCD reports an Ingress with an empty
+              # status.loadBalancer as Progressing indefinitely.
+              publishedService:
+                enabled: false
+              ingressEndpoint:
+                hostname: edge-pods.tailnet-edge.svc.cluster.local
+          additionalArguments:
+            # HTTPS backends here (argocd-server, DSM) have self-signed
+            # certificates. The operator proxies accepted them unverified as
+            # well, so this keeps today's behaviour.
+            - "--serversTransport.insecureSkipVerify=true"
+          ports:
+            web:
+              port: 80
+              expose:
+                default: false
+              # http://music/ -> https://music/
+              http:
+                redirections:
+                  entryPoint:
+                    to: websecure
+                    scheme: https
+                    permanent: true
+            websecure:
+              port: 443
+              expose:
+                default: false
+              # Traefik v3 defaults to a 60s read timeout, which would break
+              # large uploads (immich, piano) that work through the operator
+              # proxies today.
+              transport:
+                respondingTimeouts:
+                  readTimeout: 0
+            traefik:
+              expose:
+                default: false
+          # Reached only through edge-pods.yaml.
+          service:
+            enabled: false
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [NET_BIND_SERVICE]
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: traefik
+                        app.kubernetes.io/instance: tailnet-edge-tailnet-edge
+    - repoURL: https://github.com/paulkiernan/homelab
+      targetRevision: HEAD
+      path: kubernetes/argocd/apps/infrastructure/tailnet-edge/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tailnet-edge
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

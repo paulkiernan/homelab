@@ -80,6 +80,12 @@ spec:
               enabled: true
             kubernetesIngress:
               enabled: true
+              # Only the `traefik` IngressClass, which all 13 LAN/public
+              # Ingresses name explicitly. Without the filter this instance
+              # would also serve the tailnet edge's `traefik-tailnet` Ingresses
+              # (same controller string) on its LAN IP, 192.168.1.233, and a
+              # tailnet-only app would be one Host header away from the LAN.
+              ingressClass: traefik
     - repoURL: https://github.com/paulkiernan/homelab
       targetRevision: main
       path: kubernetes/argocd/apps/infrastructure/traefik/manifests

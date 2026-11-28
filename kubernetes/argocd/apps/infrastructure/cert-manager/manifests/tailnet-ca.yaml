@@ -1,0 +1,95 @@
+---
+# Private CA for tailnet short names: https://music/, https://immich/ and so on.
+#
+# No public CA signs a single-label name, so each device has to trust this root
+# by hand (`task tailscale:ca-cert` exports it). It also signs the full
+# <name>.border-enigmatic.ts.net names those endpoints serve, because one
+# MagicDNS name is one IP and the edge Traefik behind it holds only these certs.
+#
+# cert-manager generates the root's key here. It never leaves the cluster and is
+# not in git. If the cluster is rebuilt, a new root gets minted, and every
+# device has to trust it again.
+#
+# The root is name-constrained. A device that trusts it accepts it only for the
+# names below, so a leaked key cannot mint a certificate for any other site or
+# for an IP address. The cost: a new short name means editing this list, which
+# re-issues the root, and every device has to trust the new one. That is why the
+# whole tailnet roster is listed here, not only the names migrated so far.
+#
+# Trusting it (after `task tailscale:ca-cert`):
+#   macOS: sudo security add-trusted-cert -d -r trustRoot \
+#            -k /Library/Keychains/System.keychain .private/tailnet-root-ca.crt
+#          Safari and Chrome use the keychain. Firefox needs
+#          security.enterprise_roots.enabled set to true.
+#   iOS/iPadOS: AirDrop the .crt, install it under Settings > General > VPN &
+#          Device Management, then turn it on under Settings > General > About >
+#          Certificate Trust Settings. Installing it without that last step does
+#          nothing for TLS.
+#   Android: apps ignore user-installed CAs unless they opt in, so native apps
+#          (Immich and others) keep failing even when Chrome works.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: tailnet-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: Homelab Tailnet Root CA
+  subject:
+    organizations:
+      - homelab
+  secretName: tailnet-root-ca
+  # 10 years. cert-manager renews at two thirds of that. rotationPolicy Never
+  # keeps the key, so the renewed root still verifies the same leaves.
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  nameConstraints:
+    critical: true
+    permitted:
+      dnsDomains:
+        - border-enigmatic.ts.net
+        - adguard
+        - argocd
+        - booklore
+        - couchdb
+        - dnd
+        - dsm
+        - gibson
+        - grafana
+        - home
+        - immich
+        - music
+        - paperless
+        - piano
+        - tidewood
+        - traefik
+        - uptime
+        - vtt
+    excluded:
+      ipRanges:
+        - 0.0.0.0/0
+        - ::/0
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+# Leaf certificates come from this issuer through ingress-shim, so an edge
+# Ingress only needs `cert-manager.io/cluster-issuer: tailnet-ca`.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: tailnet-ca
+spec:
+  ca:
+    secretName: tailnet-root-ca

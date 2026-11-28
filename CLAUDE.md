@@ -82,6 +82,9 @@ task --list
 
 - `task argo:bootstrap` - Bootstrap ArgoCD and deploy the root app-of-apps
 
+**Tailscale:**
+- `task tailscale:ca-cert` - Export the tailnet root CA certificate (public part) to `.private/` for installing on devices
+
 #### Adding New Tasks
 
 **When performing regular operations, consider adding them to the appropriate Taskfile:**

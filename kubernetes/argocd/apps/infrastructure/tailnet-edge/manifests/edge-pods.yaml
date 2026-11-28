@@ -1,0 +1,37 @@
+---
+# Headless, so its DNS name resolves to the ready edge pods' own IPs. Each
+# tailnet name is an ExternalName Service, in its app's namespace, pointing here:
+#
+#   apiVersion: v1
+#   kind: Service
+#   metadata:
+#     name: <app>-tailnet
+#     annotations:
+#       tailscale.com/expose: "true"
+#       tailscale.com/hostname: "<short name>"
+#   spec:
+#     type: ExternalName
+#     externalName: edge-pods.tailnet-edge.svc.cluster.local
+#
+# The operator turns that into a proxy device that DNATs to these addresses, the
+# way homelab-k8s-api reaches the API server. See ../application.yaml for why
+# it targets pod IPs and not a ClusterIP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge-pods
+  namespace: tailnet-edge
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/instance: tailnet-edge-tailnet-edge
+  ports:
+    - name: web
+      port: 80
+      targetPort: web
+      protocol: TCP
+    - name: websecure
+      port: 443
+      targetPort: websecure
+      protocol: TCP
