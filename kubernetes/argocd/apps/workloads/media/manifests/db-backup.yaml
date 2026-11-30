@@ -132,15 +132,23 @@ spec:
                       summary.append(f"{app}: {files} files ({len(dbs)} databases), {nbytes / 1e6:.1f} MB")
                   os.rename(tmp, os.path.join(OUT, name))
 
-                  # Prune by snapshot name, not mtime (copy2 keeps source mtimes).
+                  # Prune by snapshot name, not mtime (copy2 keeps source mtimes). A
+                  # snapshot that can't be removed is a warning, not a failed backup:
+                  # the backup itself is already safely renamed into place above.
+                  # (2026-11-28: a .tmp left by the first, root-run version of this
+                  # job couldn't be removed by this non-root one, and that failed
+                  # two otherwise good nights.)
                   for d in os.listdir(OUT):
                       stamp = d.removesuffix(".tmp")
                       if d == name or not SNAP.fullmatch(stamp):
                           continue
                       age = now - datetime.datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
                       if age > KEEP or (d != stamp and age > datetime.timedelta(hours=12)):
-                          shutil.rmtree(os.path.join(OUT, d))
-                          print(f"pruned {d}")
+                          try:
+                              shutil.rmtree(os.path.join(OUT, d))
+                              print(f"pruned {d}")
+                          except OSError as e:
+                              print(f"WARNING: couldn't prune {d}: {e}")
 
                   kept = sorted(d for d in os.listdir(OUT) if SNAP.fullmatch(d))
                   print(f"{name}: {'; '.join(summary)}; {len(kept)} snapshots kept")

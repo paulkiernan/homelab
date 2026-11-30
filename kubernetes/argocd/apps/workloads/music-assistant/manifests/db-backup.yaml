@@ -1,12 +1,24 @@
 ---
 # Nightly snapshot of /data to the NAS, kept for 14 days. It has the same shape
 # as the other db-backup jobs, so the HomelabDatabaseBackupStale alert covers it.
-#   <stamp>/<name>.db   every SQLite file, copied with the online backup API,
-#                       integrity-checked, in rollback-journal mode
+#   <stamp>/<name>.db   every SQLite file, copied raw together with its -wal,
+#                       folded into one file, integrity-checked, in
+#                       rollback-journal mode
 #   <stamp>/...         everything else (settings.json: providers, Spotify login,
 #                       Apple TV pairing, sync groups), copied as is
 # Skipped: .cache/ (rebuildable artwork and metadata), logs, and SQLite
-# -wal/-shm/-journal sidecars (the online backup already includes the WAL).
+# -wal/-shm/-journal sidecars (each database's -wal goes in with it).
+#
+# Why raw copies and not SQLite's online backup API: Music Assistant opens its
+# databases with PRAGMA locking_mode=exclusive (helpers/database.py), so while
+# it runs no other process can take even a read lock. The backup API retries a
+# locked source forever, and the first three nightly runs (2026-11-28..30)
+# each hung until activeDeadlineSeconds killed them. Exclusive mode also means
+# no -shm file: the WAL index lives in Music Assistant's memory. Plain reads of
+# the files aren't blocked, so copy the database and its -wal, open the copy
+# in the container's own /tmp (which rebuilds the WAL index), fold the WAL in
+# and integrity-check it. A copy torn by a checkpoint landing mid-copy fails
+# the check and is retried.
 # The volume is inline NFS rather than a PVC, so pruning this app can't delete
 # its own backups. The NAS also holds the live data, so this covers corruption,
 # bad upgrades and accidental changes, not loss of the NAS.
@@ -33,9 +45,9 @@ spec:
       template:
         spec:
           restartPolicy: Never
-          # Same node as the server: SQLite WAL needs every process that touches
-          # the database on one host. They share the -shm index through mmap,
-          # which NFS doesn't keep coherent across clients.
+          # Same node as the server, so the copy reads the node's page cache and
+          # sees writes Music Assistant hasn't flushed to the NAS yet (NFS only
+          # guarantees that on close, and Music Assistant keeps its files open).
           affinity:
             podAffinity:
               requiredDuringSchedulingIgnoredDuringExecution:
@@ -49,7 +61,7 @@ spec:
               command: [python3, -I, -c]
               args:
                 - |
-                  import datetime, os, re, shutil, sqlite3, sys
+                  import datetime, os, re, shutil, sqlite3, sys, tempfile, time
 
                   DATA = os.environ.get("DATA", "/data")
                   OUT = os.environ.get("OUT", "/backups")
@@ -58,6 +70,30 @@ spec:
                   SKIP = re.compile(r"(-wal|-shm|-journal|\.log(\.\d+)?)$")
                   MAGIC = b"SQLite format 3\x00"
                   UTC = datetime.timezone.utc
+
+
+                  def copy_sqlite(src, dst, tries=5):
+                      """Raw-copy src and its -wal, fold the WAL in, integrity-check; retry if torn."""
+                      check = "not tried"
+                      for attempt in range(1, tries + 1):
+                          with tempfile.TemporaryDirectory() as work:
+                              w = os.path.join(work, "db")
+                              shutil.copyfile(src, w)
+                              if os.path.exists(src + "-wal"):
+                                  shutil.copyfile(src + "-wal", w + "-wal")
+                              con = sqlite3.connect(w, timeout=30, autocommit=True)
+                              try:
+                                  con.execute("PRAGMA journal_mode=DELETE")  # checkpoints the WAL into the file
+                                  check = con.execute("PRAGMA integrity_check").fetchone()[0]
+                              except sqlite3.DatabaseError as e:
+                                  check = f"{type(e).__name__}: {e}"
+                              finally:
+                                  con.close()
+                              if check == "ok":
+                                  shutil.copyfile(w, dst)
+                                  return attempt
+                          time.sleep(2)
+                      sys.exit(f"{src}: copy failed integrity_check {tries} times: {check}")
 
                   now = datetime.datetime.now(UTC)
                   name = now.strftime("%Y%m%dT%H%M%SZ")
@@ -80,19 +116,9 @@ spec:
                           except FileNotFoundError:  # deleted mid-walk
                               continue
                           if head == MAGIC:
-                              # Copying a live WAL database file by file can capture a torn
-                              # copy. The backup API takes a consistent snapshot while the
-                              # server keeps writing.
-                              src = sqlite3.connect(s, timeout=30)
-                              dst = sqlite3.connect(d, autocommit=True)
-                              src.backup(dst)
-                              src.close()
-                              dst.execute("PRAGMA journal_mode=DELETE")  # one self-contained file
-                              check = dst.execute("PRAGMA integrity_check").fetchone()[0]
-                              dst.close()
-                              if check != "ok":
-                                  sys.exit(f"integrity_check failed on the copy of {rel}/{f}: {check}")
-                              dbs.append(os.path.normpath(os.path.join(rel, f)))
+                              tries = copy_sqlite(s, d)
+                              dbs.append(os.path.normpath(os.path.join(rel, f))
+                                         + (f" ({tries} tries)" if tries > 1 else ""))
                           else:
                               try:
                                   shutil.copy2(s, d)
