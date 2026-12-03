@@ -1,0 +1,172 @@
+---
+# Trailarr (https://github.com/nandyalu/trailarr): downloads a trailer for each
+# movie and show in Radarr/Sonarr and saves it next to the media, named the
+# way Jellyfin reads local trailers:
+#   /media/movies/Alien (1979)/Alien (1979)-trailer.mkv
+# Swiftfin then shows it under Trailers > Local on the movie's page and plays
+# it in its own player.
+#
+# Safe next to Radarr: Radarr's disk scan skips any file ending in
+# "-trailer.<ext>" and anything in a trailers/ folder (ExcludedExtraFilesRegex
+# in DiskScanService), so a 1080p trailer beside an SD movie can never be
+# taken for an upgrade of it.
+#
+# Connections (Radarr, Sonarr) and trailer profiles are set in Trailarr's UI
+# and kept in its SQLite database in /config. Trailarr copies that database to
+# /config/backups on every start (last 30). Losing it only costs re-adding the
+# two connections; the trailers themselves are files on the NAS that it
+# re-detects. So it isn't in db-backup.yaml.
+#
+# UI: https://trailarr.border-enigmatic.ts.net (tailnet only), user admin,
+# password in trailarr-secret.sops.yaml.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: trailarr-config
+  namespace: media
+  labels:
+    app: trailarr
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: nas-nfs
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trailarr
+  namespace: media
+  labels:
+    app: trailarr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: trailarr
+  template:
+    metadata:
+      labels:
+        app: trailarr
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  # Same as the arrs: leader-01 is kept for Jellyfin and the
+                  # control plane, and worker-04 has 4 GB.
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - k8s-leader-01
+                      - k8s-worker-04
+      containers:
+        - name: trailarr
+          # Bundles yt-dlp, Deno (which yt-dlp needs for YouTube) and ffmpeg.
+          # YouTube changes break yt-dlp now and then; a newer image is the fix.
+          image: nandyalu/trailarr:0.14.3
+          imagePullPolicy: IfNotPresent
+          env:
+            # The ids the NAS squashes NFS clients to, like the other media apps.
+            - name: PUID
+              value: "1024"
+            - name: PGID
+              value: "100"
+            - name: TZ
+              value: America/Los_Angeles
+          envFrom:
+            # WEBUI_PASSWORD
+            - secretRef:
+                name: trailarr
+          ports:
+            - name: http
+              containerPort: 7889
+              protocol: TCP
+          # /status needs no login (it's what the image's own HEALTHCHECK uses).
+          startupProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # Trailers come as VP9 from YouTube (the profile's default), so they
+          # rarely need converting; ffmpeg runs only for the odd one that does.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1536Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            # Read-write: it writes the trailers into the movie and show
+            # folders. Same /media path as Radarr/Sonarr, so no path mappings.
+            - name: media
+              mountPath: /media
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: trailarr-config
+        - name: media
+          persistentVolumeClaim:
+            claimName: media-share
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trailarr
+  namespace: media
+  labels:
+    app: trailarr
+spec:
+  selector:
+    app: trailarr
+  ports:
+    - name: http
+      port: 7889
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: trailarr-tailscale
+  namespace: media
+  labels:
+    app: trailarr
+  annotations:
+    tailscale.com/hostname: "trailarr"
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: trailarr
+      port:
+        number: 7889
+  tls:
+    - hosts:
+        - trailarr

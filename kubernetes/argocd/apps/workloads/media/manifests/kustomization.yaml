@@ -4,7 +4,8 @@
 #   qBittorrent  downloads (Radarr/Sonarr send releases; you can also add one by hand)
 #   Radarr/Sonarr  copy finished downloads into the library under clean names
 #   Prowlarr     private-tracker indexers, synced into Radarr/Sonarr
-#   Jellyfin     serves the library to Infuse on the Apple TV
+#   Jellyfin     serves the library to Swiftfin on the Apple TV
+#   Trailarr     saves a trailer next to each movie/show (Jellyfin local trailers)
 #   arr-config   keeps the arrs' settings in git (applied through their APIs)
 #
 # Layout of that share (Radarr/Sonarr copy finished downloads into the
@@ -16,7 +17,7 @@
 # has the details.
 #
 # Private. Every UI is tailnet-only (https://{torrents,radarr,sonarr,prowlarr,
-# jellyfin}.border-enigmatic.ts.net). Jellyfin also has a LAN address for the
+# jellyfin,trailarr}.border-enigmatic.ts.net). Jellyfin also has a LAN address for the
 # Apple TV (192.168.1.235:8096). The only thing reachable from the internet is
 # the BitTorrent peer port, through a port forward on the UniFi gateway to
 # qbittorrent-peers (192.168.1.234).
@@ -37,6 +38,8 @@ resources:
   - prowlarr.yaml
   - jellyfin.yaml
   - jellyfin-secrets.sops.yaml
+  - trailarr-secret.sops.yaml
+  - trailarr.yaml
   - arr-config.yaml
   - db-backup.yaml
 
