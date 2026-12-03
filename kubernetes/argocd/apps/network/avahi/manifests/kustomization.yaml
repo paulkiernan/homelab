@@ -1,0 +1,23 @@
+---
+# Avahi publishing .local names for cluster services, so devices that resolve
+# .local only over multicast DNS (Apple TV, iPhone, Mac) can find them by name:
+#   jellyfin.local -> 192.168.1.235 (Jellyfin's LAN LoadBalancer)
+# Add a name: append "<ip> <name>.local" to hosts (one per line) and push.
+#
+# Apple devices never send .local queries to a DNS server, so an AdGuard
+# rewrite can't do this. Something on the LAN has to answer the multicast
+# query, and Avahi's static hosts file does exactly that, with no D-Bus and
+# no service browsing.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: avahi
+resources:
+  - namespace.yaml
+  - deployment.yaml
+
+# The name hash rolls the pod when the hosts list changes (Avahi reads it at
+# startup).
+configMapGenerator:
+  - name: avahi-hosts
+    files:
+      - hosts
