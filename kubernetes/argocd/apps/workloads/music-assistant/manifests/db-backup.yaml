@@ -57,7 +57,7 @@ spec:
                   topologyKey: kubernetes.io/hostname
           containers:
             - name: snapshot
-              image: python:3.15.2-alpine3.24
+              image: python:3.15.3-alpine3.24
               command: [python3, -I, -c]
               args:
                 - |
