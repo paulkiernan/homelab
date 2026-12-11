@@ -32,6 +32,20 @@ spec:
         # silently ignored rather than disabling anything. Nothing is needed in
         # its place: no component enables ingress here, and external access is
         # the Tailscale ingress in manifests/tailscale-ingress.yaml.
+        #
+        # Schema validation is skipped because ArgoCD cannot load the schema at
+        # all. The chart's values.schema.json pulls in the bjw-s common schema
+        # by URL (raw.githubusercontent.com/.../common-5.2.1/...), even though
+        # the same schema ships inside the chart under charts/common/. The Helm
+        # 4.3.3 bundled with ArgoCD v3.6.6 refuses external $refs ("external
+        # schema $ref resolution is not supported"). ArgoCD tracks the `stable`
+        # manifests, so it upgraded itself on 2026-12-10, and from then on this
+        # app sat at ComparisonError / sync Unknown and
+        # HomelabArgoCDAppManifestError fired. The values below still pass the
+        # schema under a Helm that resolves the ref (checked with 4.3.0). When
+        # you bump the chart, run that check locally, because ArgoCD no longer
+        # will. Remove this line once the chart references its vendored schema.
+        skipSchemaValidation: true
         valuesObject:
           immich:
             persistence:
