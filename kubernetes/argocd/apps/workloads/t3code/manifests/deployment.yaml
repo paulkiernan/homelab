@@ -57,7 +57,7 @@ spec:
         - name: t3code
           # images/t3code in this repo; tag = <T3 version>-<image revision>.
           # RUNBOOK.md, "Upgrading", covers bumping it.
-          image: ghcr.io/paulkiernan/t3code:0.1.15-1
+          image: ghcr.io/paulkiernan/t3code:0.1.15-2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
