@@ -1,0 +1,12 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agents
+  labels:
+    # The T3 pod itself meets `restricted`. `baseline` because the backup job's
+    # init container has to run as root for a moment to hand its NFS directory
+    # to UID 1000 (db-backup.yaml). Nothing enforces Pod Security cluster-wide
+    # today; this records intent.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

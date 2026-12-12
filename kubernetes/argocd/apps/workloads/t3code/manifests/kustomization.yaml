@@ -1,0 +1,28 @@
+---
+# T3 Code (https://github.com/pingdotgg/t3code): an always-on control plane for
+# coding agents. Claude Code, Pi and oh-my-pi run here, driven from the T3
+# phone app, the desktop app or a browser at https://t3.border-enigmatic.ts.net
+# (tailnet only; no LAN or public hostname, and T3's hosted relay is never
+# signed in).
+#
+# The pod runs code that models choose, with your logins, so it is locked
+# down: no Kubernetes API token, non-root with no capabilities, RuntimeDefault
+# seccomp, a read-only root filesystem, and a NetworkPolicy that allows the
+# Tailscale proxy in and only the public internet out.
+#
+# Image: images/t3code. Setup, upgrades, backups and revoking access:
+# ../RUNBOOK.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - ghcr-pull-secret.sops.yaml
+  - github-token.sops.yaml
+  # - anthropic-console.sops.yaml  # RUNBOOK.md, "A Console API key"
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - tailscale-ingress.yaml
+  - networkpolicy.yaml
+  - db-backup.yaml

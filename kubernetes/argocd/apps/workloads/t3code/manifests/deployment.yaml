@@ -1,0 +1,181 @@
+---
+# The T3 Code server (`t3 serve`, foreground) and every agent it starts.
+# Agents run as child processes in this one container, under the same UID, with
+# the same home directory and network access.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t3code
+  namespace: agents
+  labels:
+    app: t3code
+spec:
+  # One server per state directory, and never two at once, even during a
+  # rollout: two servers on one ~/.t3 would both drive the same threads, and
+  # the iSCSI volume mounts on one node at a time.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: t3code
+  template:
+    metadata:
+      labels:
+        app: t3code
+    spec:
+      serviceAccountName: t3code
+      automountServiceAccountToken: false
+      # Required: with service links on, Kubernetes sets T3CODE_PORT=tcp://...
+      # for the Service named t3code, and T3 reads T3CODE_PORT as its own port.
+      enableServiceLinks: false
+      # T3 names the environment after the machine. A fixed hostname keeps the
+      # name the apps show ("t3code") the same across restarts.
+      hostname: t3code
+      # The only node with the iscsi-tools extension and the Synology CSI node
+      # plugin (infrastructure/synology-csi). amd64, with the most spare CPU.
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker-05
+      imagePullSecrets:
+        - name: dockerconfigjson-github-com
+      # Agents get time to finish writing; T3 resumes interrupted threads on
+      # the next start ("Continue threads after restarts").
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        # A new ext4 filesystem's root belongs to root; kubelet hands it to
+        # this group on first mount, then leaves it alone.
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: t3code
+          # images/t3code in this repo; tag = <T3 version>-<image revision>.
+          # RUNBOOK.md, "Upgrading", covers bumping it.
+          image: ghcr.io/paulkiernan/t3code:0.1.15-1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3773
+              protocol: TCP
+          env:
+            - name: TZ
+              value: America/Los_Angeles
+            # No product usage events to T3. The image's managed policy
+            # (images/t3code/policy.json) also turns telemetry off and locks
+            # T3 Connect, their hosted relay, off.
+            - name: T3CODE_TELEMETRY_ENABLED
+              value: "false"
+            # Chrome's sandbox off. Its namespace sandbox has to create a user
+            # namespace, which the RuntimeDefault seccomp profile only allows
+            # to processes holding CAP_SYS_ADMIN; its setuid fallback is ruled
+            # out by allowPrivilegeEscalation: false. Getting it back means
+            # loosening seccomp for the whole pod, the agents included, which
+            # costs more than it buys: a page that escaped Chrome would land as
+            # UID 1000 with no capabilities, which the agents already are. See
+            # RUNBOOK.md, "Chrome's sandbox".
+            - name: T3CODE_SERVER_BROWSER_SANDBOX
+              value: "0"
+            # Raise these if a provider shows as unavailable after a restart
+            # because its readiness check timed out (milliseconds).
+            # - name: T3CODE_CLAUDE_PROBE_TIMEOUT_MS
+            #   value: "60000"
+            # - name: T3CODE_PI_PROBE_TIMEOUT_MS
+            #   value: "60000"
+            #
+            # Never ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN here: either one
+            # overrides the claude.ai subscription login for every Claude
+            # thread. A Console API key for unattended jobs goes in as a file,
+            # used by a second Claude instance only (see the console volume
+            # below and RUNBOOK.md, "A Console API key").
+            #
+            # gh (and git, through `gh auth setup-git`) authenticate with a
+            # fine-grained PAT. Optional, so the pod starts without it.
+            - name: GH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: t3code-github
+                  key: GH_TOKEN
+                  optional: true
+          # GET /.well-known/t3/environment is T3's unauthenticated environment
+          # descriptor (`t3 pair` probes it the same way). `t3 status --json`
+          # would start a whole second CLI on every check, and reports remote
+          # access, not health.
+          startupProbe:
+            httpGet:
+              path: /.well-known/t3/environment
+              port: http
+            # The first start creates and migrates the database.
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /.well-known/t3/environment
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /.well-known/t3/environment
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          # 2-3 agent sessions plus Chrome: T3 ~300 MB, each Claude Code or Pi
+          # session 300-600 MB with its tool processes, Chrome 300-800 MB with a
+          # few tabs, plus whatever the agents build or test. Above the 3Gi
+          # request this pod is the first evicted under memory pressure, which
+          # protects music-assistant on the same node. /dev/shm below counts
+          # against the limit. No CPU limit: throttling an agent mid-build only
+          # makes it slower; the request reserves a core.
+          resources:
+            requests:
+              cpu: "1"
+              memory: 3Gi
+            limits:
+              memory: 6Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            # Off until it has been tested against T3 and the agents. As UID
+            # 1000 the container can't change the image anyway: /usr, /opt and
+            # /etc belong to root, and /tmp and /dev/shm are volumes below.
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: home
+              mountPath: /home/agent
+            - name: tmp
+              mountPath: /tmp
+            - name: dshm
+              mountPath: /dev/shm
+            # - name: anthropic-console
+            #   mountPath: /run/secrets/anthropic-console
+            #   readOnly: true
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: t3code-home
+        # Scratch space for agents and Chrome, on the node's disk.
+        - name: tmp
+          emptyDir:
+            sizeLimit: 8Gi
+        # Chrome renders through shared memory; the runtime's default /dev/shm
+        # is 64 MiB, which crashes tabs.
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+        # A Console API key for unattended jobs, mounted as a file: add
+        # anthropic-console.sops.yaml to kustomization.yaml, then uncomment
+        # this and the volumeMount above.
+        # - name: anthropic-console
+        #   secret:
+        #     secretName: t3code-anthropic-console
+        #     # Owned by root, group 1000 (fsGroup): readable by the agent user only.
+        #     defaultMode: 0440

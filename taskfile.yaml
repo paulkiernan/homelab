@@ -27,6 +27,7 @@ includes:
   argo: .taskfiles/argo
   kubernetes: .taskfiles/kubernetes
   sops: .taskfiles/sops
+  t3code: .taskfiles/t3code
   talos: .taskfiles/talos
   tailscale: .taskfiles/tailscale
   terraform: .taskfiles/terraform.yml

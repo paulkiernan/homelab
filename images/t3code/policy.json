@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "organization": "homelab",
+  "supportUrl": "https://github.com/paulkiernan/homelab/blob/main/kubernetes/argocd/apps/workloads/t3code/RUNBOOK.md",
+  "settings": {
+    "defaultRuntimeMode": { "value": "auto", "locked": false }
+  },
+  "limits": {
+    "connect": false,
+    "telemetry": false,
+    "updates": { "mode": "off" }
+  }
+}

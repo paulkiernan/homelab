@@ -1,0 +1,530 @@
+# T3 Code runbook
+
+[T3 Code](https://github.com/pingdotgg/t3code) runs here as an always-on server.
+Claude Code, Pi and oh-my-pi (omp) run inside it. You drive them from the T3
+phone app, the T3 desktop app, or a browser at
+**https://t3.border-enigmatic.ts.net**. That address works on the tailnet only.
+
+| What | Where |
+| --- | --- |
+| Image | `images/t3code/` (Dockerfile, entrypoint, managed policy), built by `.github/workflows/t3code-image.yaml` into private `ghcr.io/paulkiernan/t3code:<T3 version>-<revision>` |
+| Manifests | `manifests/` here, synced by ArgoCD into namespace `agents` |
+| Pod | Deployment `t3code`, 1 replica, Recreate, on `k8s-worker-05` |
+| Home directory | PVC `t3code-home`, 100 Gi thin iSCSI LUN on the NAS (`infrastructure/synology-csi`), mounted at `/home/agent` |
+| Backups | CronJob `db-backup`, 05:25 UTC, to `/volume1/kubernetes-pvs/db-backups/t3code` on the NAS, 14 days |
+| Access | Tailscale Ingress `t3`; no Traefik, MetalLB or public hostname; T3 Connect locked off |
+| Tasks | `task t3code:shell`, `t3code:pair`, `t3code:sessions`, `t3code:logs`, `t3code:build` |
+
+## How it is locked down
+
+The agents run code that a model chooses, with your logins. The pod is built
+so that the worst case is limited to "an agent misuses your Claude, Pi, omp and
+GitHub credentials, and your repos". Your home network and the cluster stay out
+of reach.
+
+- **No Kubernetes access.** The pod has its own ServiceAccount with no token
+  mounted and no RBAC. The image and the PVC have no kubeconfig.
+- **No privileges.** The pod runs as UID/GID 1000 (`agent`) with
+  `runAsNonRoot`. It drops ALL capabilities and sets
+  `allowPrivilegeEscalation: false` and RuntimeDefault seccomp. The image's
+  programs belong to root, so an agent can't change them.
+- **Network.** In the `agents` namespace everything is denied unless a policy
+  allows it:
+  - Inbound: only the Tailscale operator's proxy for this namespace, on port 3773.
+  - Outbound: CoreDNS, plus the public internet on any port.
+  - Denied outbound: 10/8, 172.16/12, 192.168/16 (LAN, NAS, nodes, router),
+    100.64/10 (the tailnet) and 169.254/16. Other pods and Services are
+    unreachable too.
+  - `manifests/networkpolicy.yaml` has a commented allowlist for opening
+    single home services later.
+- **Remote access.** The operator's Ingress is used, not a Tailscale sidecar.
+  The pod needs no auth key, no `NET_ADMIN`, no `/dev/net/tun` and no egress
+  to Tailscale. That makes **zero Tailscale exceptions** to the rules above.
+- **T3's managed policy** (`images/t3code/policy.json`, root-owned
+  `/etc/t3code/policy.json`):
+  - Locks T3 Connect off and turns telemetry off.
+  - Turns self-updates off, because upgrades come from the image.
+  - Makes **Auto** the default permission mode for new threads.
+- **Claude uses your claude.ai subscription.** The pod never gets
+  `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, because either one would
+  override the subscription login. The one supported way to add a Console key
+  is described in [A Console API key](#a-console-api-key).
+- **Secrets are SopsSecrets.** These are `manifests/github-token.sops.yaml`
+  and `manifests/ghcr-pull-secret.sops.yaml`.
+
+**Exceptions**, each one deliberate:
+
+1. **Chrome's sandbox is off** (`T3CODE_SERVER_BROWSER_SANDBOX=0`). See
+   [Chrome's sandbox](#chromes-sandbox).
+2. **The backup job's init container runs as root**, with only `CAP_CHOWN`,
+   for one `chown` of its NFS directory. This is why the namespace is labelled
+   `baseline` instead of `restricted`. The T3 pod itself meets `restricted`.
+3. **The Synology CSI node plugin is privileged**, with host networking and
+   host mounts, like every block-storage CSI driver. It runs in its own
+   namespace, `synology-csi`, not next to the agents.
+4. `readOnlyRootFilesystem` is **off until tested**. As UID 1000 the container
+   can't write to the image's directories anyway. Try `true` in
+   `manifests/deployment.yaml` once everything works.
+
+What an agent **can** reach: everything in `/home/agent`, which includes your
+Claude, Pi, omp and gh logins, and anything on the internet that those logins
+open. Scope the GitHub token to the repos you want agents touching.
+
+## Sizing
+
+The pod requests 1 CPU and 3 Gi of memory, with a 6 Gi memory limit and no CPU
+limit. That covers T3 (~300 MB) plus 2–3 agent sessions (300–600 MB each with
+their tool processes) plus Chrome with a few tabs (300–800 MB), with room for
+builds and tests.
+
+- Above the 3 Gi request, this pod is the first to be evicted when
+  worker-05's memory runs short, which protects music-assistant.
+- No CPU limit, because throttling an agent mid-build only makes it slower.
+- `/dev/shm` (1 Gi, in memory) counts against the memory limit.
+- `/tmp` is an 8 Gi `emptyDir` on the node's disk.
+
+## Before the first deploy
+
+Do these on this branch before merging. Without the DSM login the PVC stays
+Pending; without the pull secret the pod can't pull the image.
+
+### 1. Put worker-05 on the iSCSI-capable Talos image
+
+The Synology driver calls `iscsiadm` on the host. The `siderolabs/iscsi-tools`
+extension provides it, and it is now in
+`kubernetes/bootstrap/talos/schematics/nuc.yaml`. That makes schematic
+`9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09`, which is
+already in `talconfig.yaml`. From the LAN (the Talos API isn't on the tailnet):
+
+```sh
+task talos:upgrade node=192.168.1.205 \
+  image=factory.talos.dev/installer/9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09:v1.11.5 \
+  mode=default
+talosctl -n 192.168.1.205 get extensions   # iscsi-tools listed
+```
+
+worker-05 reboots, so Music Assistant, Paperless and BookLore blink. leader-01
+uses the same schematic; upgrade it the same way when you want iSCSI there
+too, and add it to the node list in `infrastructure/synology-csi/application.yaml`.
+
+### 2. Prepare the NAS (Synology prerequisites)
+
+1. **Package Center**: install **SAN Manager**.
+2. **Control Panel → User & Group**: create a user for the driver, such as
+   `k8s-csi`, in the **administrators** group. The driver needs admin rights
+   to create LUNs and iSCSI targets. Give it a long random password, and leave
+   2-step verification **off** for this user, because the driver can't answer it.
+3. Check how DSM's HTTPS certificate is named, from the LAN:
+
+   ```sh
+   openssl s_client -connect 192.168.1.2:5001 -showcerts </dev/null 2>/dev/null \
+     | openssl x509 -noout -subject -ext subjectAltName
+   ```
+
+   Then **Control Panel → Security → Certificate → Export certificate**. For
+   DSM's self-signed default, the export holds `syno-ca-cert.pem`, the CA that
+   signed it.
+4. Put the login and the CA into the driver's secret:
+
+   ```sh
+   sops kubernetes/argocd/apps/infrastructure/synology-csi/manifests/client-info.sops.yaml
+   ```
+
+   - `username` and `password`: the user from step 2.
+   - `tlsServerName`: a name from the certificate's subject or SAN, such as
+     `synology`.
+   - `tlsCACert`: the contents of `syno-ca-cert.pem`, indented under the `|`.
+   - If you can't get a CA, replace both TLS lines with
+     `insecureSkipVerify: true`. That works, but then anything on the LAN that
+     can intercept 192.168.1.2:5001 sees the admin login.
+5. Optional: if volume1 is Btrfs, SAN Manager can snapshot the LUN on a
+   schedule. That gives point-in-time copies on top of the nightly backup.
+
+LUNs are thin, so the 100 Gi only uses what is written. The StorageClass is
+`Retain`: deleting the PVC, or the whole app, leaves the LUN on the NAS until
+you delete it in SAN Manager.
+
+### 3. The image pull secret
+
+The image is private on ghcr.io. Copy the pull secret the other apps use, for
+example tidewood-booking's, with its namespace changed:
+
+```sh
+sops -d kubernetes/argocd/apps/workloads/tidewood-booking/manifests/ghcr-pull-secret.sops.yaml \
+  | sed 's/namespace: tidewood-booking/namespace: agents/' \
+  > kubernetes/argocd/apps/workloads/t3code/manifests/ghcr-pull-secret.sops.yaml
+task sops:encrypt
+```
+
+Check that the copied file's `metadata.namespace` is `agents` before
+encrypting.
+
+### 4. A GitHub token for gh and git
+
+Create a **fine-grained** personal access token at GitHub → Settings →
+Developer settings:
+
+- **Repository access**: only the repos agents should work on.
+- **Permissions**: Contents read/write, Pull requests read/write, Metadata read
+  (automatic). Add Issues read/write if you want agents filing issues, and
+  Workflows read/write only if they should edit `.github/workflows`.
+- **Expiration**: 90 days, with a reminder to rotate it.
+
+Then store it:
+
+```sh
+sops kubernetes/argocd/apps/workloads/t3code/manifests/github-token.sops.yaml   # replace GH_TOKEN's value
+```
+
+The pod gets it as `GH_TOKEN`, which `gh` uses before any stored login. The
+reference to it is `optional`, so the pod also starts without it.
+
+### 5. Merge
+
+Merging to `main` does four things:
+
+1. ArgoCD syncs `synology-csi` (wave 1), then `t3code` (wave 2).
+2. The image workflow builds and pushes `ghcr.io/paulkiernan/t3code:0.1.15-1`,
+   which takes about 10 minutes.
+3. Until that push lands, the pod sits in `ImagePullBackOff` and retries on its
+   own.
+4. The PVC binds once the pod is scheduled.
+
+Check it:
+
+```sh
+kubectl get applications -n argocd synology-csi t3code
+kubectl -n synology-csi get pods            # controller + one node pod on worker-05
+kubectl -n agents get pvc,pods
+curl -sf https://t3.border-enigmatic.ts.net/.well-known/t3/environment && echo up
+```
+
+## First-run setup
+
+Everything here lives on the PVC, so you do it once. Open a shell in the pod:
+
+```sh
+task t3code:shell
+```
+
+### git
+
+```sh
+git config --global user.name "Your Name"
+git config --global user.email "<id>+<user>@users.noreply.github.com"
+gh auth status          # shows the GH_TOKEN token
+gh auth setup-git       # git uses gh for https://github.com credentials
+```
+
+### Claude Code (claude.ai subscription)
+
+```sh
+claude auth login       # choose the Claude subscription, not Anthropic Console
+claude auth status
+```
+
+The command prints a claude.ai URL. Open it on any device, sign in, and paste
+the code it shows back into the terminal. The login lands in
+`~/.claude/.credentials.json`. You can also start this sign-in from T3 itself,
+under **Settings → Providers → Claude Code → Set up**.
+
+### Pi
+
+```sh
+pi              # then /login, choose a provider (Anthropic for your Claude plan), then /quit
+```
+
+The login lands in `~/.pi/agent/auth.json`. Then enable **Pi** in T3's
+**Settings → Providers**.
+
+### oh-my-pi (omp)
+
+```sh
+omp             # then /login, choose a provider, then exit
+```
+
+omp keeps logins and settings in `~/.omp/agent/agent.db`. T3 drives omp over
+ACP. Pointing T3's Pi provider at omp is not supported. To add it, go to
+**Settings → Providers → Add provider → Show more → Local ACP command**:
+
+- **Executable**: `omp`
+- **Arguments**: `acp`, one row
+- **Name**: `oh-my-pi`
+
+### Pair your phone and laptop
+
+Your phone and laptop must be on the tailnet, with the Tailscale app
+connected. Then:
+
+```sh
+task t3code:pair label=iphone      # one-time link, valid 10 minutes
+```
+
+The task runs `t3 auth pairing create --base-url https://t3.border-enigmatic.ts.net`
+in the pod and prints a pairing URL, a `t3code://` app link and the token. If
+`qrencode` is installed, the task also prints a QR code to scan.
+
+- **Phone**: open the app link on the phone (AirDrop or paste it), or paste
+  the pairing URL into the T3 app's add-environment screen.
+- **Laptop browser**: open the pairing URL. The server serves the full web
+  app; `app.t3.codes` is not used, because it only connects through T3 Connect.
+- **T3 desktop app**: add an environment with the pairing URL.
+
+Paired devices stay signed in while active. A device unused for 30 days has to
+pair again.
+
+There are no push notifications: T3 sends those through T3 Connect, which is
+off. Check the app for threads waiting on you.
+
+## Permission modes
+
+| Mode | What it does | Use it for |
+| --- | --- | --- |
+| Supervised | Asks before commands and file changes | Something sensitive you want to watch step by step |
+| Auto-accept edits | Edits go through; commands still ask | **Pi and omp threads** (recommended) |
+| **Auto** | Claude's own review approves routine actions and asks about risky ones | **Claude threads: the default** (set by the managed policy) |
+| Full access | No prompts | Throwaway repos only |
+
+- **Claude: Auto.** Without push notifications, a Supervised thread stops at
+  every command until you happen to open the app. Auto keeps work moving and
+  still stops for anything Claude's review flags.
+- **Pi: Auto-accept edits.** Pi has no Auto; picking it behaves as Supervised.
+- **omp: Auto-accept edits, and switch it per thread.** For ACP agents, T3
+  answers approvals itself, so Auto approves *everything*, the same as Full
+  access. New threads default to Auto, so lower omp threads by hand.
+- To make Full access impossible, add `"maxRuntimeMode": "auto"` under
+  `limits` in `images/t3code/policy.json` and rebuild. Note that this still
+  lets ACP agents run unprompted in Auto.
+
+Change the default in **Settings → Threads → New threads → Permissions**, or
+per thread from the composer (`mod+shift+a`).
+
+## Seeing what the agents see
+
+- **Browser panel**: agents open pages in the server's Chrome. You can watch a
+  tab or **Take control** of it from any device, phone included. Dev servers in
+  the pod open the same way, through T3's preview tunnel inside the
+  authenticated connection.
+- **Screenshots and files**: an image or video file linked in a reply previews
+  on mobile. Tap to preview, long-press to save. HTML visual replies can embed
+  local images, but only in Full access threads.
+- A virtual desktop with screen recording is phase 2 (not built yet).
+
+## Upgrading
+
+The image pins every version in `images/t3code/Dockerfile`. Self-updates are
+off, and the image directories aren't writable. **Don't use T3's in-app Update
+button for this server.** Any provider update it installs lands in
+`~/.local/bin`, which comes last on PATH, so it is ignored.
+
+1. Edit the `ARG`s:
+   - **T3**: set `T3CODE_VERSION`, reset `IMAGE_REVISION=1`, and update
+     `CHROME_VERSION`/`CHROME_SHA256` from
+     `apps/server/src/preview/PreviewBrowser.ts` at the release tag (`linux64`
+     entry). If you forget the Chrome pair, nothing breaks: T3 downloads its
+     own copy to the PVC the first time a tab opens.
+   - **Claude Code, Pi, omp or gh**: bump the version and `IMAGE_REVISION`.
+2. Open a PR. The workflow builds the image without pushing it.
+3. Merge. The workflow pushes `ghcr.io/paulkiernan/t3code:<version>-<revision>`.
+   It refuses to overwrite an existing tag.
+4. Commit the new tag in `manifests/deployment.yaml` **and**
+   `manifests/db-backup.yaml`. ArgoCD replaces the pod (Recreate), and T3
+   resumes active threads when it comes back (**Settings → Maintenance →
+   Continue threads after restarts**, on by default).
+
+Bumping the tag in the same PR as the Dockerfile also works. T3 is then down
+from the sync until the push lands (about 10 minutes, `ImagePullBackOff`).
+
+Check after an upgrade: `task t3code:logs`, then in `task t3code:shell` run
+`t3 --version; claude --version; pi --version; omp --version`.
+
+## Backup and restore
+
+Every night at 05:25 UTC, the `db-backup` CronJob writes
+`/volume1/kubernetes-pvs/db-backups/t3code/<UTC timestamp>/` on the NAS:
+
+- `statev2.sqlite`: T3's database (threads, projects, settings, paired
+  devices). It's copied with SQLite's online backup API while T3 runs, checked
+  with `integrity_check`, and stored in rollback-journal mode.
+- `home/`: the rest of `/home/agent`. Files unchanged since the night before
+  are hard links, so a snapshot only costs its changes.
+- **Not included**: login tokens (`~/.claude/.credentials.json`, gh's
+  `hosts.yml`, `~/.pi/agent/auth.json`, omp's `agent.db` with its settings,
+  `~/.ssh`, `~/.git-credentials`, T3's `userdata/secrets/`). Also excluded is
+  everything rebuildable: `node_modules`, virtualenvs, caches, `.next`,
+  `.turbo`, T3's `tools/` (ACP agents, Chrome) and logs.
+
+Snapshots are pruned after 14 days. The `HomelabDatabaseBackupStale` alert
+fires if 36 hours pass without a success. The NAS also holds the live LUN, so
+these backups protect against corruption, bad upgrades and agents deleting
+things, but not against losing the NAS.
+
+**A single file**: browse
+`kubernetes-pvs/db-backups/t3code/<timestamp>/home/` in DSM's File Station and
+copy it out. You can also give an agent the contents.
+
+**Everything**, for example after a bad upgrade or an agent wrecking `~`:
+
+1. Stop T3 the GitOps way: set `replicas: 0` in `manifests/deployment.yaml`,
+   push, and wait until `kubectl -n agents get pods -l app=t3code` is empty.
+   Running SQLite over a live server's database would corrupt it.
+2. Run a one-off restore Job. This is a deliberate manual step outside ArgoCD.
+   Set `SNAPSHOT`:
+
+   ```sh
+   kubectl apply -f - <<'EOF'
+   apiVersion: batch/v1
+   kind: Job
+   metadata:
+     name: t3code-restore
+     namespace: agents
+   spec:
+     backoffLimit: 0
+     ttlSecondsAfterFinished: 86400
+     template:
+       spec:
+         restartPolicy: Never
+         automountServiceAccountToken: false
+         nodeSelector:
+           kubernetes.io/hostname: k8s-worker-05
+         imagePullSecrets:
+           - name: dockerconfigjson-github-com
+         securityContext:
+           runAsNonRoot: true
+           runAsUser: 1000
+           runAsGroup: 1000
+           # A brand-new volume's root belongs to root; this hands it to group 1000.
+           fsGroup: 1000
+           fsGroupChangePolicy: OnRootMismatch
+           seccompProfile:
+             type: RuntimeDefault
+         containers:
+           - name: restore
+             image: ghcr.io/paulkiernan/t3code:0.1.15-1
+             env:
+               - name: SNAPSHOT
+                 value: "20261212T052500Z"   # a directory name under db-backups/t3code
+             command: [/bin/bash, -c]
+             args:
+               - |
+                 set -euo pipefail
+                 src="/backups/$SNAPSHOT"
+                 test -f "$src/statev2.sqlite"
+                 # No --delete: logins and caches (not in the backup) stay,
+                 # and so do files created since the snapshot.
+                 # --omit-dir-times: the volume root isn't ours to set times on.
+                 rsync -a --omit-dir-times "$src/home/" /data/
+                 mkdir -p /data/.t3/userdata
+                 # A leftover WAL would be replayed into the restored database.
+                 rm -f /data/.t3/userdata/statev2.sqlite-wal /data/.t3/userdata/statev2.sqlite-shm
+                 cp "$src/statev2.sqlite" /data/.t3/userdata/statev2.sqlite
+                 echo "restored $SNAPSHOT"
+             securityContext:
+               allowPrivilegeEscalation: false
+               capabilities:
+                 drop: ["ALL"]
+             volumeMounts:
+               - name: data
+                 mountPath: /data
+               - name: backups
+                 mountPath: /backups
+                 subPath: db-backups/t3code
+                 readOnly: true
+         volumes:
+           - name: data
+             persistentVolumeClaim:
+               claimName: t3code-home
+           - name: backups
+             nfs:
+               server: 192.168.1.2
+               path: /volume1/kubernetes-pvs
+               readOnly: true
+   EOF
+   kubectl -n agents logs -f job/t3code-restore
+   ```
+
+3. Set `replicas: 1` again and push.
+4. If the PVC itself is gone, ArgoCD creates a new empty one; restore into it
+   the same way. Log in again, and pair devices again unless T3's `secrets/`
+   survived.
+
+## Revoking access
+
+| What | How |
+| --- | --- |
+| A paired phone or browser | **Settings → Sharing & access** on any paired device, or `task t3code:sessions` and then `kubectl -n agents exec deploy/t3code -- t3 auth session revoke <id>` |
+| An unused pairing link | `kubectl -n agents exec deploy/t3code -- t3 auth pairing list`, then `... t3 auth pairing revoke <id>` |
+| All tailnet access at once | Delete `manifests/tailscale-ingress.yaml` and push. For an immediate cut-off, also remove the `t3` machine in the Tailscale admin console |
+| The GitHub token | Revoke it at GitHub → Settings → Developer settings → Fine-grained tokens. Then put a new one in `github-token.sops.yaml` and push. The pod reads `GH_TOKEN` at start, so restart it with `kubectl -n agents delete pod -l app=t3code` (the Deployment replaces it) |
+| Claude | `task t3code:shell`, then `claude auth logout`. Also end the session from your claude.ai account settings if the pod might be compromised |
+| Pi | `pi`, then `/logout`, or delete `~/.pi/agent/auth.json` |
+| omp | `omp`, then `/logout` |
+| A Console API key | Revoke it in the Anthropic Console, then remove it from `anthropic-console.sops.yaml` |
+
+If you suspect the pod itself was abused, revoke the upstream credentials
+first (GitHub token, claude.ai session, Pi/omp providers). Logging out inside
+the pod doesn't help if a copy of a token already left it.
+
+## A Console API key
+
+Use this for unattended jobs billed to your Console org instead of your
+subscription. The default Claude instance must never see an API key, so the
+key goes to a **second** Claude instance with its own config directory:
+
+1. Create `manifests/anthropic-console.sops.yaml`, a SopsSecret named
+   `t3code-anthropic-console` with key `api-key`. Run `task sops:encrypt`, and
+   add the file to `manifests/kustomization.yaml`.
+2. In `manifests/deployment.yaml`, uncomment the `anthropic-console` volume and
+   volumeMount. The key appears as a file,
+   `/run/secrets/anthropic-console/api-key`, never as an environment variable.
+3. In the pod:
+
+   ```sh
+   mkdir -p ~/.claude-console
+   echo '{"apiKeyHelper": "cat /run/secrets/anthropic-console/api-key"}' > ~/.claude-console/settings.json
+   ```
+
+4. In T3, go to **Settings → Providers** and add a second Claude instance. Set
+   **CLAUDE_CONFIG_DIR path** to `~/.claude-console`, and name it something
+   like "Claude (Console)". Threads pick an instance; only this one bills the
+   Console.
+
+## Chrome's sandbox
+
+T3 drives a headless Chrome for its browser panel. It is baked into the image
+at `/opt/t3-browser` and linked into `~/.t3/tools`. Chrome normally sandboxes
+its renderers in a fresh user namespace, but here:
+
+- The pod runs with RuntimeDefault seccomp, the same profile as Docker's
+  default. It lets `clone`/`unshare` create namespaces only for processes
+  holding `CAP_SYS_ADMIN`.
+- Chrome's fallback, a setuid helper, is blocked by
+  `allowPrivilegeEscalation: false`, and chrome-headless-shell doesn't ship
+  that helper anyway.
+
+So the sandbox can't start under the required security settings, and
+`T3CODE_SERVER_BROWSER_SANDBOX=0` turns it off.
+
+What that costs: a page that exploits a Chrome bug runs as UID 1000 in this
+pod, with no capabilities, the same network rules and the same files the
+agents already have. Getting the sandbox back would mean a custom seccomp
+profile, which would apply to the agents too:
+
+- either `Unconfined`, which is worse than what it buys,
+- or a `Localhost` profile that allows user namespaces, pushed to the node
+  through a Talos machine config patch.
+
+This is reasoned from how the profiles work, not observed. When the pod first
+runs, the sandbox can be tried by setting the variable to `1`.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Pod `Pending`, PVC `Pending` | `kubectl -n agents describe pvc t3code-home`, then `kubectl -n synology-csi logs statefulset/synology-csi-controller -c csi-plugin`. Usually it's the DSM login, its TLS settings, or SAN Manager missing |
+| Pod stuck `ContainerCreating` | `kubectl -n synology-csi logs daemonset/synology-csi-node -c csi-plugin`. iSCSI login failures there mean worker-05 lacks `iscsi-tools` (step 1) or can't reach 192.168.1.2:3260 |
+| `ImagePullBackOff` | Has the image workflow pushed the tag? Is `ghcr-pull-secret.sops.yaml` the real secret with `namespace: agents`? |
+| A provider shows unavailable after a restart | Its readiness check timed out. Uncomment `T3CODE_CLAUDE_PROBE_TIMEOUT_MS` / `T3CODE_PI_PROBE_TIMEOUT_MS` in the Deployment |
+| Browser tabs don't open | In `task t3code:shell`, `t3 browser setup` reports anything missing; it can't install as non-root, so fix it in the Dockerfile |
+| An agent can't reach a home service | Expected: add the address and port to the allowlist in `manifests/networkpolicy.yaml` |
+| `KubeJobFailed` for `db-backup` | `kubectl -n agents logs job/<name>`. A failed Job stays until a later one succeeds and history trims it |

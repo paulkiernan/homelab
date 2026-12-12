@@ -1,0 +1,62 @@
+---
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+# T3 Code in the agents namespace (kubernetes/argocd/apps/workloads/t3code,
+# whose RUNBOOK.md explains each of these).
+version: "3"
+
+vars:
+  T3_NAMESPACE: agents
+  T3_DEPLOYMENT: deploy/t3code
+  T3_URL: https://t3.border-enigmatic.ts.net
+
+tasks:
+
+  shell:
+    desc: Open a shell in the T3 Code pod as the agent user (for claude/pi/gh logins)
+    interactive: true
+    cmd: kubectl -n {{.T3_NAMESPACE}} exec -it {{.T3_DEPLOYMENT}} -- bash -l
+
+  pair:
+    desc: Mint a one-time pairing link for a phone, laptop or browser (label=<name> ttl=<duration>)
+    cmds:
+      - |
+        set -euo pipefail
+        # The headless form of `t3 pair`: same token, but it can print the
+        # link on the tailnet URL instead of the pod's own address.
+        out=$(kubectl -n {{.T3_NAMESPACE}} exec {{.T3_DEPLOYMENT}} -- \
+          t3 auth pairing create --base-url "{{.T3_URL}}" \
+            --label "{{.label}}" --ttl "{{.ttl}}" --json)
+        url=$(printf '%s' "$out" | jq -r '.pairUrl')
+        applink="t3code://pair?pairingUrl=$(jq -rn --arg u "$url" '$u|@uri')"
+        if command -v qrencode >/dev/null; then
+          qrencode -t ansiutf8 "$url"
+        fi
+        echo "Pairing URL: $url"
+        echo "App link:    $applink"
+        printf '%s' "$out" | jq -r '"Token:       \(.credential)\nExpires:     \(.expiresAt) (one use)\nRevoke:      task t3code:sessions, then t3 auth session revoke <id>"'
+    vars:
+      label: '{{.label | default "task t3code:pair"}}'
+      ttl: '{{.ttl | default "10m"}}'
+    preconditions:
+      - msg: jq is not installed
+        sh: command -v jq
+      - msg: The T3 Code deployment isn't running
+        sh: kubectl -n {{.T3_NAMESPACE}} get {{.T3_DEPLOYMENT}}
+
+  sessions:
+    desc: List the devices and browsers paired with T3 Code
+    cmd: kubectl -n {{.T3_NAMESPACE}} exec {{.T3_DEPLOYMENT}} -- t3 auth session list
+
+  logs:
+    desc: Follow the T3 Code server's logs
+    cmd: kubectl -n {{.T3_NAMESPACE}} logs -f {{.T3_DEPLOYMENT}} --tail={{.tail}}
+    vars:
+      tail: '{{.tail | default "200"}}'
+
+  build:
+    desc: Build the T3 Code image locally (linux/amd64, about 3 GB of Docker disk with its cache)
+    dir: "{{.ROOT_DIR}}/images/t3code"
+    cmd: docker buildx build --platform linux/amd64 --load -t t3code:local .
+    preconditions:
+      - msg: Docker is not running
+        sh: docker info

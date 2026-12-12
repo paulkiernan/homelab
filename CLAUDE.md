@@ -12,7 +12,7 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 - **Key Infrastructure**:
   - **Ingress**: Traefik with Tailscale integration
   - **Networking**: MetalLB (LoadBalancer), Cloudflared, External-DNS
-  - **Storage**: NFS subdir external provisioner
+  - **Storage**: NFS subdir external provisioner (`nas-nfs`, default); Synology CSI (`synology-iscsi`, an iSCSI LUN per PVC on the NAS, ReadWriteOnce, for SQLite/git-heavy workloads; only k8s-worker-05 has the iscsi-tools Talos extension so far); OpenEBS hostpath (`openebs-hostpath`)
   - **Database**: PostgreSQL (CloudNativePG operator)
   - **Security**: cert-manager, SOPS operator for secrets
   - **Monitoring**: Grafana Cloud integration
@@ -21,6 +21,7 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 ## Services Hosted
 - **Immich**: Photo management and backup server
 - **Media** (`workloads/media`): qBittorrent, Radarr, Sonarr, Prowlarr and Jellyfin on the NAS `media` share; arr-config keeps the arrs' settings in git
+- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code, Pi, oh-my-pi) at https://t3.border-enigmatic.ts.net, tailnet only; image built from `images/t3code`; setup and operations in its RUNBOOK.md
 - **Personal websites**: disconnect, paulynomial-index, gibson, taqueria-bonjour
 - **Dashboard**: Hajimari
 
@@ -46,6 +47,12 @@ task --list
 - `task kubernetes:resources` - List common cluster resources (useful for debugging)
 - `task kubernetes:kubeconform` - Validate all Kubernetes manifests
 - `task kubernetes:locate-node node=k8s-worker-02` - Blink a Raspberry Pi's LEDs to find it in the rack
+
+**T3 Code:**
+- `task t3code:shell` - Shell in the T3 Code pod as the agent user (provider logins)
+- `task t3code:pair label=<device>` - One-time pairing link on the tailnet URL for a phone or browser
+- `task t3code:sessions` - List paired devices
+- `task t3code:logs` - Follow the T3 Code server's logs
 
 **ArgoCD:**
 - `task argo:bootstrap` - Bootstrap ArgoCD and deploy the root app-of-apps
