@@ -11,9 +11,9 @@
 #
 # Requirements outside this app:
 #   - Talos: the siderolabs/iscsi-tools extension (schematics/nuc.yaml). Only
-#     k8s-worker-05 runs it so far, so the node plugin is pinned there; add a
-#     node to the list below after `task talos:upgrade` puts it on the new
-#     schematic.
+#     k8s-leader-01 and k8s-worker-05 run it so far, so the node plugin is
+#     pinned to them; add a node to the list below after `task talos:upgrade`
+#     puts it on the new schematic.
 #   - DSM: SAN Manager installed, and a dedicated admin user for the driver
 #     with 2-step verification off. Its login and DSM's CA certificate go in
 #     manifests/client-info.sops.yaml.
@@ -59,6 +59,7 @@ spec:
                         - key: kubernetes.io/hostname
                           operator: In
                           values:
+                            - k8s-leader-01
                             - k8s-worker-05
             # Where the iscsi-tools extension puts iscsiadm on the Talos host.
             extraArgs:
