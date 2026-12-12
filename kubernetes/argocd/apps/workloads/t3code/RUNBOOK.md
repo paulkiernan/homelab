@@ -170,10 +170,15 @@ encrypting.
 Create a **fine-grained** personal access token at GitHub → Settings →
 Developer settings:
 
-- **Repository access**: only the repos agents should work on.
-- **Permissions**: Contents read/write, Pull requests read/write, Metadata read
-  (automatic). Add Issues read/write if you want agents filing issues, and
-  Workflows read/write only if they should edit `.github/workflows`.
+- **Repository access**: the repos agents should work on. Including this
+  repo lets an agent push straight to `main`, because a token acts as you
+  and admins skip `main`'s protection here; ArgoCD would then deploy
+  whatever it pushed. Leave `homelab` out to keep agents' cluster changes
+  going through your review.
+- **Permissions**: Contents, Pull requests and Issues read/write; Actions
+  and Commit statuses read-only, so agents can read CI results; Metadata
+  read (automatic). Leave **Workflows** at No access: workflows can read the
+  repos' secrets, and some deploy into this one. Leave the rest at No access.
 - **Expiration**: 90 days, with a reminder to rotate it.
 
 Then store it:
