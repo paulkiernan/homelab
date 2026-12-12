@@ -33,6 +33,9 @@ jobs:
         uses: renovatebot/github-action@v48.0.2
         with:
           configurationFile: .github/renovate.json5
+          # Pinned, so the renovate-config CI job validates against the same
+          # version. Renovate updates it in a weekly PR.
+          renovate-version: 45.30.3
           token: ${{ secrets.RENOVATE_TOKEN }}
         env:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
