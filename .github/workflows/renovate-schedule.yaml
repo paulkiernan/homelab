@@ -12,25 +12,42 @@ on: # yamllint disable-line rule:truthy
       overrideSchedule:
         description: "Override all schedules"
         required: false
-        default: "false"
-        type: string
+        default: false
+        type: boolean
+  # Off the hour, when GitHub's scheduler is least busy.
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "17 */6 * * *"
+  # A config change takes effect at once instead of at the next scheduled run.
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/renovate.json5"
+      - ".github/workflows/renovate-schedule.yaml"
+
+# Renovate works through RENOVATE_TOKEN; the workflow's own token only checks
+# out the config.
+permissions:
+  contents: read
+
+# One run at a time: a run that starts while another is going waits for it.
+concurrency:
+  group: renovate
+  cancel-in-progress: false
 
 jobs:
   renovate:
+    name: renovate
     runs-on: ubuntu-26.04
-    permissions:
-      contents: write
-      pull-requests: write
-      issues: write
-      security-events: read
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@v48.0.2
+        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
         with:
           configurationFile: .github/renovate.json5
           # Pinned, so the renovate-config CI job validates against the same
@@ -39,6 +56,8 @@ jobs:
           token: ${{ secrets.RENOVATE_TOKEN }}
         env:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
+          # Renovate skips an empty value, so this does nothing unless asked.
+          RENOVATE_FORCE: ${{ inputs.overrideSchedule && '{"schedule":null}' || '' }}
           RENOVATE_AUTODISCOVER: "false"
           RENOVATE_ONBOARDING: "false"
           RENOVATE_PLATFORM: "github"

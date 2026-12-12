@@ -49,11 +49,13 @@ task --list
 
 - `task sops:encrypt` - Encrypt all unencrypted SOPS files in the repository
 - `task sops:re-encrypt` - Re-encrypt all SOPS files (useful after key rotation)
+- `task sops:check` - Check every SOPS file is encrypted, value by value (CI's sops-check)
 
 **Kubernetes:**
 
 - `task kubernetes:resources` - List common cluster resources (useful for debugging)
 - `task kubernetes:kubeconform` - Validate all Kubernetes manifests
+- `task kubernetes:kustomize-build` - Build every kustomization, as CI does
 - `task kubernetes:locate-node node=k8s-worker-02` - Blink a Raspberry Pi's LEDs to find it in the rack
 
 **T3 Code:**

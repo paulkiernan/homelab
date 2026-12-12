@@ -4,122 +4,226 @@ name: CI
 on: # yamllint disable-line rule:truthy
   pull_request:
 
+# Read-only. paths-filter and commitlint read the pull request's files and
+# commits; the t3code image job asks for more below.
+permissions:
+  contents: read
+  pull-requests: read
+
+# A new push to a pull request cancels the run for the one before it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  yaml-lint:
-    name: yaml-lint
+  changes:
+    name: changes
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      kubernetes: ${{ steps.filter.outputs.kubernetes }}
+      markdown: ${{ steps.filter.outputs.markdown }}
+      renovate: ${{ steps.filter.outputs.renovate }}
+      shell: ${{ steps.filter.outputs.shell }}
+      sops: ${{ steps.filter.outputs.sops }}
+      t3code: ${{ steps.filter.outputs.t3code }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+      yaml: ${{ steps.filter.outputs.yaml }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
       - name: Get changed files
-        uses: dorny/paths-filter@v4
-        id: filter
-        with:
-          list-files: shell
-          filters: |
-            yaml:
-              - added|modified: "**.yaml"
-              - added|modified: "**.yml"
-
-      - name: Lint YAML files
-        if: steps.filter.outputs.yaml == 'true'
-        run: |
-          pip install --quiet yamllint
-          yamllint -c .github/lint/.yamllint.yaml ${{ steps.filter.outputs.yaml_files }}
-
-  kubeconform:
-    name: kubeconform
-    runs-on: ubuntu-26.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Get changed files
-        uses: dorny/paths-filter@v4
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
             kubernetes:
-              - 'kubernetes/**'
+              - "kubernetes/**"
+              - "scripts/kubeconform.sh"
+              - "scripts/kustomize-build.sh"
+            markdown:
+              - "**/*.md"
+              - ".github/lint/.markdownlint.yaml"
+            renovate:
+              - ".github/renovate.json5"
+              - ".github/workflows/renovate-schedule.yaml"
+            shell:
+              - "**/*.sh"
+            sops:
+              - "**/*.sops.*"
+              - ".sops.yaml"
+              - "scripts/sops-check.sh"
+            t3code:
+              - "images/t3code/**"
+              - ".github/workflows/t3code-image.yaml"
+            workflows:
+              - ".github/workflows/**"
+              - ".github/actionlint.yaml"
+            yaml:
+              - "**/*.yaml"
+              - "**/*.yml"
+              - ".github/lint/.yamllint.yaml"
 
-      - name: Install kubeconform
-        if: steps.filter.outputs.kubernetes == 'true'
+  # Each check below covers every file of its kind, so a passing run means the
+  # whole repository passes, not only what the pull request touched.
+  yaml-lint:
+    name: yaml-lint
+    needs: changes
+    if: needs.changes.outputs.yaml == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    env:
+      # renovate: datasource=pypi depName=yamllint
+      YAMLLINT_VERSION: 1.38.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint YAML files
         run: |
-          curl -fsSL \
-            https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz \
+          pip install --quiet "yamllint==${YAMLLINT_VERSION}"
+          git ls-files -z '*.yaml' '*.yml' \
+            | xargs -0 yamllint -c .github/lint/.yamllint.yaml --format github
+
+  kubernetes:
+    name: kubernetes
+    needs: changes
+    if: needs.changes.outputs.kubernetes == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      # renovate: datasource=github-releases depName=yannh/kubeconform
+      KUBECONFORM_VERSION: v0.8.0
+      # renovate: datasource=docker depName=registry.k8s.io/kustomize/kustomize
+      KUSTOMIZE_VERSION: v5.8.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kubeconform and kustomize
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
             | tar xz -C /usr/local/bin kubeconform
+          curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
+            | tar xz -C /usr/local/bin kustomize
+
+      # Catches what ArgoCD would only find at sync: a missing resource file,
+      # a patch that matches nothing, a broken generator.
+      - name: Build every kustomization
+        run: bash scripts/kustomize-build.sh
 
       - name: Validate Kubernetes manifests
-        if: steps.filter.outputs.kubernetes == 'true'
         run: bash scripts/kubeconform.sh kubernetes/
 
   sops-check:
     name: sops-check
+    needs: changes
+    if: needs.changes.outputs.sops == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Get changed files
-        uses: dorny/paths-filter@v4
-        id: filter
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          list-files: shell
-          filters: |
-            sops:
-              - added|modified: "**.sops.**"
+          persist-credentials: false
 
       - name: Check SOPS files are encrypted
-        if: steps.filter.outputs.sops == 'true'
-        run: |
-          failed=0
-          for file in $(find kubernetes/ terraform/ -type f -name '*.sops.*' 2>/dev/null); do
-            if ! grep -q "ENC\[AES256_GCM" "$file"; then
-              echo "::error file=${file}::SOPS file is not encrypted: ${file}"
-              failed=1
-            fi
-          done
-          if [ "$failed" -eq 1 ]; then
-            echo "Unencrypted SOPS files detected. Run 'task sops:encrypt' before committing."
-            exit 1
-          fi
-          echo "All SOPS files are properly encrypted."
+        run: bash scripts/sops-check.sh
+
+  markdownlint:
+    name: markdownlint
+    needs: changes
+    if: needs.changes.outputs.markdown == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint Markdown files
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          config: .github/lint/.markdownlint.yaml
+          globs: "**/*.md"
+
+  shellcheck:
+    name: shellcheck
+    needs: changes
+    if: needs.changes.outputs.shell == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check shell scripts
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --format gcc
+
+  # actionlint checks workflow syntax and expressions; zizmor checks them for
+  # security problems (token scope, injection, unpinned actions).
+  workflows:
+    name: workflows
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    env:
+      # renovate: datasource=docker depName=rhysd/actionlint
+      ACTIONLINT_VERSION: 1.7.12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: actionlint
+        run: docker run --rm -v "${PWD}:/repo" -w /repo "rhysd/actionlint:${ACTIONLINT_VERSION}" -color
+
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          # renovate: datasource=docker depName=ghcr.io/zizmorcore/zizmor
+          version: 1.33.1
 
   commitlint:
     name: commitlint
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     # Renovate writes its commits in Conventional Commits form, but long image
     # names push some past commitlint's 100-character header limit (#1129).
     if: ${{ !startsWith(github.head_ref, 'renovate/') }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check commits follow Conventional Commits
-        uses: wagoid/commitlint-github-action@v6
+        uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6.2.1
 
   renovate-config:
     name: renovate-config
+    needs: changes
+    if: needs.changes.outputs.renovate == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Get changed files
-        uses: dorny/paths-filter@v4
-        id: filter
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          filters: |
-            renovate:
-              - added|modified: ".github/renovate.json5"
-              - added|modified: ".github/workflows/renovate-schedule.yaml"
+          persist-credentials: false
 
       # The Renovate version the scheduled workflow runs (renovate-version).
       - name: Validate the Renovate config
-        if: steps.filter.outputs.renovate == 'true'
         run: |
           version=$(sed -n 's/^ *renovate-version: *//p' .github/workflows/renovate-schedule.yaml)
           if [ -z "$version" ]; then
@@ -130,22 +234,45 @@ jobs:
           # repository config, the way the scheduled run reads it.
           npx --yes --package "renovate@${version}" -- renovate-config-validator --strict
 
+  # Builds the image without pushing; merging to main pushes it.
+  t3code-image:
+    name: t3code-image
+    needs: changes
+    if: needs.changes.outputs.t3code == 'true'
+    # The workflow asks for packages: write, which it uses only on main, and a
+    # called workflow can't ask for more than its caller grants.
+    permissions:
+      contents: read
+      packages: write
+    # GitHub's newer `$/` form is safer, but actionlint 1.7.12 rejects it.
+    # Switch once actionlint accepts it.
+    uses: ./.github/workflows/t3code-image.yaml # zizmor: ignore[self-repository]
+
+  # The one required check. Skipped jobs pass; failed or cancelled ones don't.
   ci-status:
     name: ci-status
+    needs:
+      - changes
+      - yaml-lint
+      - kubernetes
+      - sops-check
+      - markdownlint
+      - shellcheck
+      - workflows
+      - commitlint
+      - renovate-config
+      - t3code-image
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
-    needs: [yaml-lint, kubeconform, sops-check, commitlint, renovate-config]
-    if: always()
+    timeout-minutes: 5
     steps:
       - name: Verify CI results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          results=("${{ needs.yaml-lint.result }}" \
-                   "${{ needs.kubeconform.result }}" \
-                   "${{ needs.sops-check.result }}" \
-                   "${{ needs.commitlint.result }}" \
-                   "${{ needs.renovate-config.result }}")
-          for result in "${results[@]}"; do
+          for result in ${RESULTS}; do
             if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
-              echo "CI failed: one or more checks did not pass."
+              echo "CI failed: one or more checks did not pass (${RESULTS})."
               exit 1
             fi
           done
