@@ -94,7 +94,7 @@ spec:
                   subPath: db-backups/t3code
           containers:
             - name: snapshot
-              image: ghcr.io/paulkiernan/t3code:0.1.15-1
+              image: ghcr.io/paulkiernan/t3code:0.1.15-2
               imagePullPolicy: IfNotPresent
               command: [/bin/bash, -c]
               args:

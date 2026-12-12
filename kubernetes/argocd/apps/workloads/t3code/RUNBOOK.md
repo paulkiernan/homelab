@@ -200,7 +200,7 @@ reference to it is `optional`, so the pod also starts without it.
 Merging to `main` does four things:
 
 1. ArgoCD syncs `synology-csi` (wave 1), then `t3code` (wave 2).
-2. The image workflow builds and pushes `ghcr.io/paulkiernan/t3code:0.1.15-1`,
+2. The image workflow builds and pushes `ghcr.io/paulkiernan/t3code:0.1.15-2`,
    which takes about 10 minutes.
 3. Until that push lands, the pod sits in `ImagePullBackOff` and retries on its
    own.
@@ -416,7 +416,7 @@ copy it out. You can also give an agent the contents.
              type: RuntimeDefault
          containers:
            - name: restore
-             image: ghcr.io/paulkiernan/t3code:0.1.15-1
+             image: ghcr.io/paulkiernan/t3code:0.1.15-2
              env:
                - name: SNAPSHOT
                  value: "20261212T052500Z"   # a directory name under db-backups/t3code

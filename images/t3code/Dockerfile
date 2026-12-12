@@ -17,11 +17,18 @@ FROM node:24.24.0-trixie-slim
 
 # The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>. Bump IMAGE_REVISION for a
 # change that keeps the T3 version; reset it to 1 when T3CODE_VERSION moves.
+# Renovate proposes updates to each version below its `# renovate:` comment,
+# in one PR a week (.github/renovate.json5).
+# renovate: datasource=github-releases depName=pingdotgg/t3code
 ARG T3CODE_VERSION=0.1.15
-ARG IMAGE_REVISION=1
+ARG IMAGE_REVISION=2
+# renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.346
+# renovate: datasource=npm depName=@earendil-works/pi-coding-agent
 ARG PI_VERSION=1.10.0
+# renovate: datasource=github-releases depName=can1357/oh-my-pi
 ARG OMP_VERSION=19.5.1
+# renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.107.0
 # Each T3 release pins one chrome-headless-shell: VERSION and the linux64
 # sha256 in apps/server/src/preview/PreviewBrowser.ts at the release tag. Bump
