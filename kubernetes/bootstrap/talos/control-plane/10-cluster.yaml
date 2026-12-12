@@ -1,0 +1,38 @@
+---
+# leader-01 is the only control plane and runs workloads too, so drop the
+# control-plane NoSchedule taint.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+certExtraSANs:
+  - k8s-leader-01
+  - k8s-worker-01
+  - k8s-worker-02
+  - k8s-worker-03
+  - k8s-worker-04
+  - 127.0.0.1 # KubePrism
+---
+# bind-address 0.0.0.0 so Prometheus can scrape their metrics.
+apiVersion: v1alpha1
+kind: KubeControllerManagerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+# Cilium replaces kube-proxy, and CoreDNS comes from the bootstrap helmfile.
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false
+---
+apiVersion: v1alpha1
+kind: KubeCoreDNSConfig
+enabled: false

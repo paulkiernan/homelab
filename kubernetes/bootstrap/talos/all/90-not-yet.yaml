@@ -1,0 +1,15 @@
+---
+# Talos 1.14 generates these documents for new clusters. The nodes here were
+# installed with an older config and run without them, so they are left out
+# to keep behavior unchanged. Each can be turned on later, on its own.
+#
+# Workload isolation runs containerd, the kubelet and all pods in a separate
+# PID and mount namespace.
+apiVersion: v1alpha1
+kind: SecurityProfileConfig
+$patch: delete
+---
+# Weekly fstrim of the system volumes.
+apiVersion: v1alpha1
+kind: FilesystemTrimConfig
+$patch: delete

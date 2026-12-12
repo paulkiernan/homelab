@@ -1,0 +1,8 @@
+---
+# No PodSecurity admission configuration, as before the move to topf (the old
+# talhelper patch removed it). Talos's default would enforce "baseline" in
+# every namespace except kube-system.
+apiVersion: v1alpha1
+kind: KubeAdmissionControlConfig
+name: PodSecurity
+$patch: delete
