@@ -29,7 +29,7 @@ nodes:
   - hostname: "k8s-leader-01"
     ipAddress: "192.168.1.200"
     installDisk: "/dev/sdb"
-    talosImageURL: factory.talos.dev/installer/4b3cd373a192c8469e859b7a0cfbed3ecc3577c4a2d346a37b0aeff9cd17cdb0
+    talosImageURL: factory.talos.dev/installer/9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09
     controlPlane: true
     networkInterfaces:
       - deviceSelector:
@@ -110,7 +110,7 @@ nodes:
     ipAddress: "192.168.1.205"
     installDiskSelector:
       model: "LITEONIT LGT-128"
-    talosImageURL: factory.talos.dev/installer/4b3cd373a192c8469e859b7a0cfbed3ecc3577c4a2d346a37b0aeff9cd17cdb0
+    talosImageURL: factory.talos.dev/installer/9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09
     controlPlane: false
     networkInterfaces:
       - deviceSelector:

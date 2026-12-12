@@ -1,6 +1,9 @@
-# Talos Image Factory schematic for the Intel NUC control plane node.
-# ID 4b3cd373a192c8469e859b7a0cfbed3ecc3577c4a2d346a37b0aeff9cd17cdb0 (used in talconfig.yaml).
+# Talos Image Factory schematic for the amd64 nodes (leader-01 NUC, worker-05 laptop).
+# ID 9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09 (used in talconfig.yaml).
 # i915 provides /dev/dri for OpenVINO in immich-machine-learning.
+# iscsi-tools runs iscsid and puts iscsiadm at /usr/local/sbin/iscsiadm, which
+# the Synology CSI node plugin calls through `chroot /host`
+# (infrastructure/synology-csi).
 # Regenerate: curl -X POST --data-binary @nuc.yaml https://factory.talos.dev/schematics
 ---
 customization:
@@ -8,3 +11,4 @@ customization:
     officialExtensions:
       - siderolabs/i915
       - siderolabs/intel-ucode
+      - siderolabs/iscsi-tools
