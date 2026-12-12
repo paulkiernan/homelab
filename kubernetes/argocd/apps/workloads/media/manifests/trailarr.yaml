@@ -73,7 +73,7 @@ spec:
         - name: trailarr
           # Bundles yt-dlp, Deno (which yt-dlp needs for YouTube) and ffmpeg.
           # YouTube changes break yt-dlp now and then; a newer image is the fix.
-          image: nandyalu/trailarr:0.14.5
+          image: nandyalu/trailarr:0.15.0
           imagePullPolicy: IfNotPresent
           env:
             # The ids the NAS squashes NFS clients to, like the other media apps.
