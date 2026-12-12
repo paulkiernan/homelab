@@ -97,9 +97,14 @@ already in `talconfig.yaml`. From the LAN (the Talos API isn't on the tailnet):
 ```sh
 task talos:upgrade node=192.168.1.205 \
   image=factory.talos.dev/installer/9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09:v1.11.5 \
-  mode=default
+  mode=powercycle
 talosctl -n 192.168.1.205 get extensions   # iscsi-tools listed
 ```
+
+Use `mode=powercycle`, which reboots through the firmware. The default
+mode restarts into the new kernel with kexec. On 2026-12-11 that left
+worker-05 answering ping but never starting the Talos API, and it needed a
+hand power-cycle.
 
 worker-05 reboots, so Music Assistant, Paperless and BookLore blink. leader-01
 uses the same schematic; upgrade it the same way when you want iSCSI there
