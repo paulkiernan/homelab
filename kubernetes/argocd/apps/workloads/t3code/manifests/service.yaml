@@ -1,0 +1,18 @@
+---
+# For the Tailscale Ingress only. Nothing on the LAN or the internet reaches it:
+# it's ClusterIP, and networkpolicy.yaml admits only the Tailscale proxy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t3code
+  namespace: agents
+  labels:
+    app: t3code
+spec:
+  selector:
+    app: t3code
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

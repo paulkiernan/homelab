@@ -1,0 +1,90 @@
+---
+# Nothing in the namespace talks to anything unless a policy below allows it.
+# The backup job needs no network at all: kubelet mounts its NFS volume from the
+# node, outside the pod's network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: agents
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# The T3 server runs model-directed code with your credentials, so it gets the
+# public internet (Anthropic, GitHub, npm, Chrome-for-Testing, package
+# registries) and nothing at home.
+#
+# How Cilium reads this: an ipBlock only ever matches addresses outside the
+# cluster ("world"). Other pods, Services and the nodes themselves are never
+# matched by 0.0.0.0/0, so they stay denied unless a selector allows them. The
+# `except` list then removes the home LAN, the tailnet and link-local
+# addresses (including Talos's host DNS at 169.254.116.108) from "world".
+# kubelet's probes come from the node itself, which Cilium always allows.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3code
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      app: t3code
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Only the Tailscale proxy pods the operator runs for this namespace's
+    # Ingress (tailscale-ingress.yaml).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/parent-resource-ns: agents
+      ports:
+        - protocol: TCP
+          port: 3773
+  egress:
+    # DNS, through CoreDNS.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The public internet, any port (git over SSH, dev servers' upstreams).
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8 # RFC1918
+              - 172.16.0.0/12 # RFC1918
+              - 192.168.0.0/16 # RFC1918: the home LAN, NAS, router, nodes
+              - 100.64.0.0/10 # CGNAT: the tailnet
+              - 169.254.0.0/16 # link-local: Talos host DNS, metadata-style endpoints
+    # Home services the agents may use. Each entry opens one address and port;
+    # an `except` above doesn't stop a separate rule like this from allowing it.
+    # For a service inside the cluster, allow it with a namespaceSelector and
+    # podSelector instead: an ipBlock never matches a pod.
+    # - to:
+    #     - ipBlock:
+    #         cidr: 192.168.1.2/32 # NAS: DSM
+    #   ports:
+    #     - protocol: TCP
+    #       port: 5001
+    # - to:
+    #     - ipBlock:
+    #         cidr: 192.168.1.10/32 # e.g. Home Assistant
+    #   ports:
+    #     - protocol: TCP
+    #       port: 8123

@@ -1,0 +1,29 @@
+---
+# The agent user's home, /home/agent. Everything that has to survive a restart
+# lives here:
+#   .t3/            T3's state: userdata/statev2.sqlite (threads, projects,
+#                   settings, paired devices), worktrees/, tools/ (ACP agents)
+#   .claude/, .claude.json   Claude Code's login, settings, skills, history
+#   .pi/            Pi's login, settings and sessions
+#   .omp/           oh-my-pi's
+#   .config/gh/     GitHub CLI settings (its token comes from github-token.sops.yaml)
+#   .gitconfig      git identity and the gh credential helper
+#   code/           cloned repos
+#
+# A thin-provisioned iSCSI LUN on the NAS (infrastructure/synology-csi): it
+# only takes the space actually written, and it never shrinks on its own.
+# db-backup.yaml copies it to the NAS's backup share nightly.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: t3code-home
+  namespace: agents
+  labels:
+    app: t3code
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: synology-iscsi
+  resources:
+    requests:
+      storage: 100Gi

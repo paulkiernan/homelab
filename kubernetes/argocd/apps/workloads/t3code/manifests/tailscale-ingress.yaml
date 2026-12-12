@@ -1,0 +1,30 @@
+---
+# Tailnet access: https://t3.border-enigmatic.ts.net, the address the T3 phone
+# app, the desktop app and a plain browser all connect to. It goes straight to
+# the Service, with no Traefik, MetalLB or cloudflared, like the other private
+# apps.
+#
+# An Ingress through the Tailscale operator rather than a tailscaled sidecar
+# running `t3 serve --tailscale-serve`: the operator is already installed, and
+# this way the pod needs no Tailscale auth key, no NET_ADMIN or /dev/net/tun,
+# and no egress to Tailscale's servers. The proxy terminates HTTPS with a
+# Tailscale certificate and passes WebSockets through.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: t3code-tailscale
+  namespace: agents
+  labels:
+    app: t3code
+  annotations:
+    tailscale.com/hostname: "t3"
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: t3code
+      port:
+        number: 80
+  tls:
+    - hosts:
+        - t3

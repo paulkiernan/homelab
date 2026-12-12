@@ -1,0 +1,89 @@
+---
+# Builds images/t3code and pushes ghcr.io/paulkiernan/t3code:<T3CODE_VERSION>-<IMAGE_REVISION>,
+# both read from the Dockerfile. Pull requests build without pushing; merging
+# pushes. Point workloads/t3code at the new tag once this has pushed it
+# (RUNBOOK.md, "Upgrading").
+name: t3code image
+
+on: # yamllint disable-line rule:truthy
+  pull_request:
+    paths:
+      - "images/t3code/**"
+      - ".github/workflows/t3code-image.yaml"
+  push:
+    branches:
+      - main
+    paths:
+      - "images/t3code/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: t3code-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/paulkiernan/t3code
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read the image tag from the Dockerfile
+        id: tag
+        run: |
+          t3=$(sed -n 's/^ARG T3CODE_VERSION=//p' images/t3code/Dockerfile)
+          rev=$(sed -n 's/^ARG IMAGE_REVISION=//p' images/t3code/Dockerfile)
+          if [ -z "$t3" ] || [ -z "$rev" ]; then
+            echo "::error::T3CODE_VERSION or IMAGE_REVISION missing from images/t3code/Dockerfile"
+            exit 1
+          fi
+          echo "tag=${t3}-${rev}" >> "$GITHUB_OUTPUT"
+
+      # `t3 browser setup` writes and loads an AppArmor profile when the kernel
+      # restricts unprivileged user namespaces, as Ubuntu's kernels do. Inside
+      # a build container that step can only fail, and the profile means
+      # nothing on Talos, which has no AppArmor.
+      - name: Let the build skip T3's AppArmor step
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A pushed tag is what a running pod pulled; never replace it under it.
+      - name: Refuse to overwrite a published tag
+        if: github.event_name != 'pull_request'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if docker manifest inspect "${IMAGE}:${TAG}" >/dev/null 2>&1; then
+            echo "::error::${IMAGE}:${TAG} already exists. Bump IMAGE_REVISION in images/t3code/Dockerfile (and the tag in workloads/t3code)."
+            exit 1
+          fi
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: images/t3code
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
