@@ -90,25 +90,24 @@ Pending; without the pull secret the pod can't pull the image.
 
 The Synology driver calls `iscsiadm` on the host. The `siderolabs/iscsi-tools`
 extension provides it, and it is now in
-`kubernetes/bootstrap/talos/schematics/nuc.yaml`. That makes schematic
-`9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09`, which is
-already in `talconfig.yaml`. From the LAN (the Talos API isn't on the tailnet):
+`kubernetes/bootstrap/talos/schematics/nuc.yaml`, the schematic of
+k8s-worker-05 and k8s-leader-01 in `topf.yaml`. Both run it since
+2026-12-12. To move a node onto a schematic, set its `schematicId` in
+`topf.yaml` and, from the LAN (the Talos API isn't on the tailnet):
 
 ```sh
-task talos:upgrade node=192.168.1.205 \
-  image=factory.talos.dev/installer/9ffda6da42b0e45bb9f486a3579c3c672c6971c1acaba0cc8ed8e9a0a5bb9e09:v1.11.5 \
-  mode=powercycle
+task talos:upgrade node=k8s-worker-05
 talosctl -n 192.168.1.205 get extensions   # iscsi-tools listed
 ```
 
-Use `mode=powercycle`, which reboots through the firmware. The default
-mode restarts into the new kernel with kexec. On 2026-12-11 that left
+The task reboots through the firmware (`powercycle`). A kexec reboot, the
+Talos default, restarts straight into the new kernel. On 2026-12-11 that left
 worker-05 answering ping but never starting the Talos API, and it needed a
 hand power-cycle.
 
-worker-05 reboots, so Music Assistant, Paperless and BookLore blink. leader-01
-uses the same schematic; upgrade it the same way when you want iSCSI there
-too, and add it to the node list in `infrastructure/synology-csi/application.yaml`.
+worker-05 reboots, so Music Assistant, Paperless and BookLore blink. A node on
+this schematic also needs to be in the node list in
+`infrastructure/synology-csi/application.yaml`.
 
 ### 2. Prepare the NAS (Synology prerequisites)
 

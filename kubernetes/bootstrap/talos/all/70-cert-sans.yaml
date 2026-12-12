@@ -1,0 +1,10 @@
+---
+# Extra SANs for the Talos API certificate. 127.0.0.1 is for KubePrism.
+machine:
+  certSANs:
+    - k8s-leader-01
+    - k8s-worker-01
+    - k8s-worker-02
+    - k8s-worker-03
+    - k8s-worker-04
+    - 127.0.0.1

@@ -9,9 +9,9 @@
   //   - one manager for a `# renovate:` comment above a version in any file
   //   - PR titles with the old and new version: feat for a minor, fix for a
   //     patch, and `!` for a major or a 0.x minor
-  // Its talosFactory preset reads talosVersion in kubernetes/bootstrap/talos/
-  // against factory.talos.dev. Both are pinned; Renovate proposes their
-  // updates like any other.
+  // Its talosFactory preset reads talosVersion in
+  // kubernetes/bootstrap/talos/topf.yaml against factory.talos.dev. Both are
+  // pinned; Renovate proposes their updates like any other.
   extends: [
     'github>home-operations/renovate-presets#12.0.0',
     'github>home-operations/renovate-presets//apps/talosFactory.json5#12.0.0',
@@ -329,7 +329,7 @@
     // Talos and Kubernetes
     {
       // talosVersion (from factory.talos.dev) and kubernetesVersion (from its
-      // `# renovate:` comment), both in kubernetes/bootstrap/talos/talconfig.yaml.
+      // `# renovate:` comment), both in kubernetes/bootstrap/talos/topf.yaml.
       // Merging one of these changes nothing on the cluster: the nodes are
       // upgraded by hand, one minor version at a time. So each minor version
       // and each patch gets its own PR, and none is automerged. talosctl in
@@ -346,7 +346,7 @@
       separateMultipleMinor: true,
       automerge: false,
       prBodyNotes: [
-        '⚠️ Merging does not upgrade the cluster. Upgrade it by hand, one minor version at a time: Talos node by node with `task talos:upgrade` (`mode=powercycle` on the amd64 nodes), Kubernetes with `task talos:upgrade-k8s`, after checking that the running Talos version supports the new Kubernetes version. Then merge, so talconfig.yaml matches the cluster.',
+        '⚠️ Merging does not upgrade the cluster. Upgrade it by hand from this branch, one minor version at a time: Talos with `task talos:upgrade` (topf reads the new talosVersion and goes node by node), Kubernetes with `task talos:upgrade-k8s to=<version>` after checking that the running Talos version supports it. Then merge, so topf.yaml matches the cluster. Until then, `task talos:apply` would push the new version to the nodes without those checks.',
       ],
     },
     {

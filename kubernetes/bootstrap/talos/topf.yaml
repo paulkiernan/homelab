@@ -1,0 +1,65 @@
+---
+# The Talos cluster, managed with topf (https://github.com/postfinance/topf).
+# topf builds each node's machine config from the patches in all/,
+# control-plane/ and node/<host>/, in that order. README.md has the layout and
+# the tasks.
+clusterName: paulynomial
+clusterEndpoint: https://192.168.1.200:6443
+# Renovate reads talosVersion against factory.talos.dev (talosFactory preset).
+talosVersion: v1.14.8
+# renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
+kubernetesVersion: v1.36.8
+# The Talos secrets bundle (talosctl gen secrets), SOPS-encrypted. topf
+# decrypts it in memory.
+secretsPath: secrets.sops.yaml
+
+# Each node's data feeds the templates in all/:
+#   mac          the NIC to configure (all/10-network.yaml.tpl)
+#   installDisk  a CEL disk selector (all/20-install.yaml.tpl)
+# schematicId points at the Image Factory schematic; topf computes its ID.
+nodes:
+  - host: k8s-leader-01
+    ip: 192.168.1.200
+    role: control-plane
+    schematicId: "@schematics/nuc.yaml"
+    data:
+      mac: "1c:69:7a:69:c3:98"
+      installDisk: disk.dev_path == "/dev/sdb"
+  - host: k8s-worker-01
+    ip: 192.168.1.201
+    role: worker
+    schematicId: "@schematics/rpi.yaml"
+    data:
+      mac: "dc:a6:32:c5:15:ab"
+      installDisk: disk.dev_path == "/dev/mmcblk0"
+  - host: k8s-worker-02
+    ip: 192.168.1.202
+    role: worker
+    schematicId: "@schematics/rpi.yaml"
+    data:
+      mac: "dc:a6:32:c5:15:a8"
+      installDisk: disk.dev_path == "/dev/mmcblk0"
+  - host: k8s-worker-03
+    ip: 192.168.1.203
+    role: worker
+    schematicId: "@schematics/rpi.yaml"
+    data:
+      mac: "e4:5f:01:0a:07:f1"
+      installDisk: disk.dev_path == "/dev/mmcblk0"
+  - host: k8s-worker-04
+    ip: 192.168.1.204
+    role: worker
+    schematicId: "@schematics/rpi.yaml"
+    data:
+      mac: "dc:a6:32:27:dd:5a"
+      installDisk: disk.dev_path == "/dev/mmcblk0"
+  # Lenovo Yoga 2 13: i5-4210U, 8GB, SATA SSD, USB Ethernet. Its Haswell GPU
+  # is too old for OpenVINO. The disk is matched by model because a USB stick
+  # left in the laptop also shows up as /dev/sd*.
+  - host: k8s-worker-05
+    ip: 192.168.1.205
+    role: worker
+    schematicId: "@schematics/nuc.yaml"
+    data:
+      mac: "f4:4d:ad:06:4b:29"
+      installDisk: disk.model == "LITEONIT LGT-128"

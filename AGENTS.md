@@ -11,6 +11,7 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 ## Architecture
 
 - **Heterogeneous Kubernetes Cluster**: The homelab runs on a Kubernetes cluster with mixed hardware/nodes
+  (Talos Linux; machine config in `kubernetes/bootstrap/talos`, managed with topf)
 - **GitOps**: Managed via ArgoCD with automatic synchronization
 - **Key Infrastructure**:
   - **Ingress**: Traefik with Tailscale integration
@@ -60,6 +61,13 @@ task --list
 - `task kubernetes:resources` - List common cluster resources (useful for debugging)
 - `task kubernetes:kubeconform` - Validate all Kubernetes manifests
 - `task kubernetes:kustomize-build` - Build every kustomization, as CI does
+
+**Talos** (topf; run from the LAN, see `kubernetes/bootstrap/talos/README.md`):
+
+- `task talos:diff` - Show what applying `topf.yaml` and its patches would change on each node
+- `task talos:apply` - Apply the Talos config node by node, confirming each diff (`node=<host>` for one)
+- `task talos:upgrade` - Upgrade Talos to `talosVersion` in `topf.yaml`, node by node
+- `task talos:upgrade-k8s to=<version>` - Upgrade Kubernetes, then set `kubernetesVersion` to match
 
 **T3 Code:**
 
