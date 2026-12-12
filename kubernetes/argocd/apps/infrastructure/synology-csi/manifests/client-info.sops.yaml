@@ -1,0 +1,82 @@
+# DSM login for the Synology CSI driver. Committed with placeholders; set the
+# real values with `sops kubernetes/argocd/apps/infrastructure/synology-csi/manifests/client-info.sops.yaml`
+# (workloads/t3code/RUNBOOK.md, "Synology prerequisites", has the steps).
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: client-info-secret
+    namespace: synology-csi
+spec:
+    secretTemplates:
+        - name: client-info-secret
+          stringData:
+            client-info.yml: ENC[AES256_GCM,data:IzVoy4xb3ro8FN2upTjvSeRbi5m8NVqKMwvY8Xohnk9cJHxLUkaTkCRJs7D8jgYcmz4u7ISIBYZqtG/fw6/bQudOtJXRYoNx48FOzTDBnBWxOVK98IU8k7nf2Ok4CKQLjgV179sMlChyVnHNtr8J0i9UTay7kZ7q/FivG9trhtZsQoT6AZp016MqugYdHM4x7kWHraMSteXmXjzb0kIRS6oPMDITxE77Dit0+q6WMfdv8GZqBqhrDPD8x87iv7bakU31I9QoerlZYr2BTdU9fD5VZF0fCvkIJhdW3/NQx4RsE0ed14K7zO9qgPvr4SHxNzk/w3WOpMw+RjvQOygqcQCRBfUqO73bg4k1Irk3oxJwhdOiAJPdkcSW0WgCADGFoJrEr7Q5/rPW1lJ+nXKeALITkwK0k0w=,iv:cfuB9l1K9Ep+XrZnlL4jzv1SU/9ljMJHY35DKbvJPw0=,tag:qLWpgnKEUwAyVsSWZUzrIQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBHTEU1VmxWL2hRcERqNWdr
+            bEk4NEIyZnhnN2xWN0svOElWSDZzbXl6WVFZCkdFQ1lnYVFhb0JYMXhOYWtXZ0ky
+            ZDNRNjV0cXhPanNuTmIvS1YwOVFFY1kKLS0tIE5MMkNkZCt1SUlvOFI5S0trb2hw
+            bkd3T3RsQkRQeVI0UitxT01Ubm0yaEUKVX7Z2Rl2CgIV+2sKLZwGbuXOnVp6lpM3
+            9iZpuEroJI2nq+JQAovoZa4IofupCUWVlRDg6OLGqfdS0ZwMuKt72g==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age16vnesw9pd7l556h9lmgv4lyya03xsu2akc5hukhgua8mffukmsms46665n
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBRVU1CWTJDY1pPcGh1OWJT
+            blhJQnd3MnhXY2RPY05VcmhraEU5akIvQjFVCjhZSFBYaTBYdnF1SG4vVXZPL3oz
+            OTZSWUdObGZGTlBrZUlVMVpPc2hteGcKLS0tIG5iNzVyd2VZYUREUytxdDZlcVR4
+            MFNvTUNsdUUvOEJHcjdocVVZMmpkS0UKyx+/IAAiunREq2y9l4Az3/nCZ6YreUmZ
+            KLBKhh2nTES0WTqa7ngzWGmZZzxvQ2VN+f3yCazwJsD+rp2ne4+yiw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1cxqfxy46kp8p007857c6cnk4j2ypuc0pw04utqr58uraxn0dz3ystslpxj
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSByMmlGVzNtUThKMkZBbEVN
+            RytlNkpyQmxON1REY3kwVGZHVDZadVVmQ21VCmFielN2Vk5CTGxYMEtvVWZMQzc0
+            cVpqbk5NS3JxSVBqSmhzN09hM3k2S1kKLS0tIHJGb3pSR3Vyb3Q2NTlmVHlBUEFy
+            YUVDWHZQUHVjcUZoc3d2NHRqOVRjUHcKHlJ0DqDtj0Yc/iWfmJtU9/btfq6TTBrm
+            RehkRbVNhrDyRYU12LKMyd1DdLNTlEhV5F0bCnOMmWcfPoKHe/AglA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1ye3vjfjzfpdd9eqn9qlhj0jr369h8xgdxlj0j0yplpg2xqsfna3qrm73gl
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA0U2NybjNDb2VIVk9Hamwy
+            aGtPcml0SjJieVVCRTN2WjJxUEtweVB5ajNBCkl2SzVoOHNqUGFpVUVuQjVvRmVK
+            L2h6Z1laNklqemxXa3JNa05EVlduVFEKLS0tIHMxMFA1dXkycVRoRzFFbVJTVzVj
+            S3VXVUlZbzlPRXpVQk9zWUdobTd3RzAKde2segCjExiZwidptxdx4TVMxEqpeZU0
+            l6vdG/WQ4J4HuhscMZM3W4cyKyJMJtgsO7C8x6EUkP1TlxyH9wkSnQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age10kuyqqdzgtefr40redrl6xnw9a3pcl2589dw63n5qlllnscxccrq8jez7f
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB3Ni81SHB6QjdyMDJQVkN4
+            UkRyVkN3ejBzc3hqL2gzNEk1K0sveHY3M2pNCnYwdjV1UldsQnBBZ08zVE1TOExx
+            R25xRFBQeFFOVWZxUmxHZ1IvTnBZSHMKLS0tIDR6TDVuRk93eHRuTjcwRjljQ3l0
+            c1BQS3JwMXlhL0k5dnA3WHpsSnZDcHMKX7dI6PCBkijnDBIBKLFR3wMHQgP5HZ/w
+            78KTDaerqwFoNWHBOvOJDB1VC/yn6fsuy9WJJ/AtZq/SA5iBJreSbw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1cll0t2zmt8xj5x9zuka8zknymzqd5l4ewcv79yrwe9szd06kacyq5wfwr4
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSB3M01UeUs0RnBmVUlYb0FP
+            UitIc3l1M0Rzc0dSL0pvTmxCYk1sV0VvcFRBClJBTmVoTjJBMWI1M21HOW4ydE80
+            cUY3YUJvOGpDc1RYMWFweWdrZEdBTW8KLS0tIDAzdS96aEE1RDc3RXljdDNiSG1O
+            cGJhM0FFWFU2TTBZOUN5eTNWK0xoSEkKruH9GTHlA4/XFRKU4EXQBCvMX4v3gQsQ
+            y2rqCya3lt/kmn7tBvY8HyVw2Gbn+WCqYw2mdrNfEIV/EiBXfrbKTg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1g93uv85j5x5l9twvg4833736vcyrca2femh7gkytq8dtnhkzgs9qyfynf0
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBLSVQ2MDgya0lKMTdXV1Ry
+            UlRHR09QeEl5NVgzKzUwanR3Z09GVmNmcHlzCmhGK0FyYmEwV29EODlJTngxQnJ1
+            NGp6aVhCRDI4NHVQVWFzSXorN2ZmbGcKLS0tIC8wY0ZIY2swMFBZUmwrcEZaU3lU
+            YTNhcnpIem1sQnZQNEwzNnZ3VWhtV1EKbcsv6TfIdC2X5sGqTXqv36oWAyG8r5gH
+            VnJBsIl3uaEbAMFY6ML/HATpq/LYQ7PCaffMmnUcUp6hWMiZrTBJ8A==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age17mzyvmc2dr266c5ky90e8earmvy39awwskhk6nwfavn8vprq3gwqzhcc3e
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-12T04:25:47Z"
+    mac: ENC[AES256_GCM,data:Sbd6PZCvG6B11yfIFHHmfNbHcBEGwavPbw8Iq+IYzse1AAYHctFe3m5Lmqual+glE2XeuuWZjORWByLHNwXC7Rc6/G5twhi0Gj75r6/hHiyY6PMG8C7Q4z0jeAFh1vDpwZK8fsEQNsy53E6DnueTqi1YSYn86EQjPjqUqkDOhjk=,iv:K3Z2Jy7gItTskY6OrjZMqA+DSb3MdTRBOZGhdmIzdcM=,tag:OAGypLZxavZxIhVZrmV59Q==,type:str]
+    version: 3.13.3
