@@ -18,7 +18,7 @@ After bootstrap, ArgoCD manages its own configuration via `apps/infrastructure/a
 
 ## Directory Structure
 
-```
+```text
 argocd/
 ├── root.yaml              # App-of-apps (discovers all applications)
 └── apps/

@@ -3,7 +3,7 @@
 [T3 Code](https://github.com/pingdotgg/t3code) runs here as an always-on server.
 Claude Code, Pi and oh-my-pi (omp) run inside it. You drive them from the T3
 phone app, the T3 desktop app, or a browser at
-**https://t3.border-enigmatic.ts.net**. That address works on the tailnet only.
+**<https://t3.border-enigmatic.ts.net>**. That address works on the tailnet only.
 
 | What | Where |
 | --- | --- |

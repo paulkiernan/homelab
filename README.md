@@ -20,13 +20,13 @@ Production-grade Kubernetes infrastructure, fully declarative and GitOps-managed
 
 Every change flows through git. Push to `main` and ArgoCD automatically reconciles cluster state. No manual `kubectl apply`, no drift.
 
-```
+```text
 git push -> ArgoCD detects change -> cluster converges
 ```
 
 ## Repository Structure
 
-```
+```text
 kubernetes/
   bootstrap/          # Talos node configs, ArgoCD bootstrap
   argocd/apps/
