@@ -11,3 +11,5 @@ age 1.2.1
 cloudflared 2025.11.1
 argocd 3.6.6
 opentofu 1.13.11
+yq 4.54.3
+kustomize 5.8.3

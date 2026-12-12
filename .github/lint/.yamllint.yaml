@@ -1,6 +1,8 @@
 ignore: |
   *.sops.*
   gotk-components.yaml
+  # Vendored from kube-prometheus and regenerated from it; not edited by hand.
+  kubernetes/argocd/apps/monitoring/local-monitoring/upstream/
 extends: default
 rules:
   truthy:

@@ -32,6 +32,13 @@ tasks:
       - msg: yamllint is not installed
         sh: command -v yamllint
 
+  kustomize-build:
+    desc: Build every kustomization, as CI does
+    cmd: bash {{.SCRIPTS_DIR}}/kustomize-build.sh
+    preconditions:
+      - msg: kustomize is not installed (asdf install kustomize)
+        sh: command -v kustomize
+
   kubeconform:
     desc: Validate Kubernetes manifests with kubeconform
     cmd: bash {{.KUBECONFORM_SCRIPT}} {{.KUBERNETES_DIR}}
