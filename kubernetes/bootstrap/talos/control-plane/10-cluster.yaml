@@ -7,16 +7,6 @@ taints:
   node-role.kubernetes.io/control-plane:
     $patch: delete
 ---
-apiVersion: v1alpha1
-kind: KubeAPIServerConfig
-certExtraSANs:
-  - k8s-leader-01
-  - k8s-worker-01
-  - k8s-worker-02
-  - k8s-worker-03
-  - k8s-worker-04
-  - 127.0.0.1 # KubePrism
----
 # bind-address 0.0.0.0 so Prometheus can scrape their metrics.
 apiVersion: v1alpha1
 kind: KubeControllerManagerConfig
