@@ -6,15 +6,15 @@ the `talos:` tasks render the configuration and push it to the nodes.
 
 ## Layout
 
-| Path                    | Purpose                                                                     |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `topf.yaml`             | The cluster: name, endpoint, Talos and Kubernetes versions, and the nodes   |
-| `secrets.sops.yaml`     | The Talos secrets bundle (`talosctl gen secrets`), SOPS-encrypted           |
-| `all/`                  | Patches for every node                                                      |
-| `control-plane/`        | Patches for the control plane (k8s-leader-01)                               |
-| `node/<host>/`          | Patches for one node (none yet)                                             |
-| `schematics/`           | Image Factory schematics: `nuc.yaml` (amd64) and `rpi.yaml` (Raspberry Pi)  |
-| `clusterconfig/`        | `talosconfig` for `talosctl` (git-ignored, written by `task talos:talosconfig`) |
+| Path                | Purpose                                                                         |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `topf.yaml`         | The cluster: name, endpoint, Talos and Kubernetes versions, and the nodes       |
+| `secrets.sops.yaml` | The Talos secrets bundle (`talosctl gen secrets`), SOPS-encrypted               |
+| `all/`              | Patches for every node                                                          |
+| `control-plane/`    | Patches for the control plane (k8s-leader-01)                                   |
+| `node/<host>/`      | Patches for one node (none yet)                                                 |
+| `schematics/`       | Image Factory schematics: `nuc.yaml` (amd64) and `rpi.yaml` (Raspberry Pi)      |
+| `clusterconfig/`    | `talosconfig` for `talosctl` (git-ignored, written by `task talos:talosconfig`) |
 
 topf builds each node's configuration from Talos's defaults, then applies the patches from
 `all/`, the node's role directory and `node/<host>/`, each in file-name order. The patches are
@@ -29,19 +29,20 @@ computes the schematic ID from the node's `schematicId` file and builds the inst
 ## Tasks
 
 Run them from the LAN: the Talos API isn't on the tailnet. `node=<host>` limits a task to one
-node, and arguments after `--` go to topf.
+node, and arguments after `--` go to topf. `task talos:apply mode=try` reverts after a minute
+unless confirmed; use it for network changes.
 
-| Task                                | What it does                                                         |
-| ----------------------------------- | -------------------------------------------------------------------- |
-| `task talos:nodes`                  | Each node's Talos version, schematic and readiness                   |
-| `task talos:diff`                   | What `apply` would change on each node, secrets redacted             |
-| `task talos:apply`                  | Applies the configuration node by node, confirming each diff. `mode=try` reverts after a minute unless confirmed; use it for network changes |
-| `task talos:upgrade`                | Upgrades Talos to `talosVersion`, node by node, with a full reboot   |
-| `task talos:upgrade-k8s to=<ver>`   | Upgrades Kubernetes with `talosctl upgrade-k8s`                      |
-| `task talos:talosconfig`            | Writes `clusterconfig/talosconfig`                                   |
-| `task talos:kubeconfig`             | Fetches an admin kubeconfig into the repo root                       |
-| `task talos:bootstrap`              | Builds a new cluster from nodes in maintenance mode                  |
-| `task talos:nuke`                   | Resets the nodes to maintenance mode                                 |
+| Task                              | What it does                                                       |
+| --------------------------------- | ------------------------------------------------------------------ |
+| `task talos:nodes`                | Each node's Talos version, schematic and readiness                 |
+| `task talos:diff`                 | What `apply` would change on each node, secrets redacted           |
+| `task talos:apply`                | Applies the configuration node by node, confirming each diff       |
+| `task talos:upgrade`              | Upgrades Talos to `talosVersion`, node by node, with a full reboot |
+| `task talos:upgrade-k8s to=<ver>` | Upgrades Kubernetes with `talosctl upgrade-k8s`                    |
+| `task talos:talosconfig`          | Writes `clusterconfig/talosconfig`                                 |
+| `task talos:kubeconfig`           | Fetches an admin kubeconfig into the repo root                     |
+| `task talos:bootstrap`            | Builds a new cluster from nodes in maintenance mode                |
+| `task talos:nuke`                 | Resets the nodes to maintenance mode                               |
 
 ## Upgrades
 
