@@ -1,7 +1,0 @@
----
-# Talos 1.14 limits anonymous API server access to /livez, /readyz and
-# /healthz for new clusters. The cluster was installed without that limit;
-# leave it out until it is turned on deliberately. See all/90-not-yet.yaml.
-apiVersion: v1alpha1
-kind: KubeAuthenticationConfig
-$patch: delete
