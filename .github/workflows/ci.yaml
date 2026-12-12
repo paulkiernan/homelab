@@ -89,6 +89,9 @@ jobs:
   commitlint:
     name: commitlint
     runs-on: ubuntu-26.04
+    # Renovate writes its commits in Conventional Commits form, but long image
+    # names push some past commitlint's 100-character header limit (#1129).
+    if: ${{ !startsWith(github.head_ref, 'renovate/') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -98,10 +101,39 @@ jobs:
       - name: Check commits follow Conventional Commits
         uses: wagoid/commitlint-github-action@v6
 
+  renovate-config:
+    name: renovate-config
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Get changed files
+        uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            renovate:
+              - added|modified: ".github/renovate.json5"
+              - added|modified: ".github/workflows/renovate-schedule.yaml"
+
+      # The Renovate version the scheduled workflow runs (renovate-version).
+      - name: Validate the Renovate config
+        if: steps.filter.outputs.renovate == 'true'
+        run: |
+          version=$(sed -n 's/^ *renovate-version: *//p' .github/workflows/renovate-schedule.yaml)
+          if [ -z "$version" ]; then
+            echo "::error::renovate-version missing from .github/workflows/renovate-schedule.yaml"
+            exit 1
+          fi
+          # With no path it finds .github/renovate.json5 and checks it as a
+          # repository config, the way the scheduled run reads it.
+          npx --yes --package "renovate@${version}" -- renovate-config-validator --strict
+
   ci-status:
     name: ci-status
     runs-on: ubuntu-26.04
-    needs: [yaml-lint, kubeconform, sops-check, commitlint]
+    needs: [yaml-lint, kubeconform, sops-check, commitlint, renovate-config]
     if: always()
     steps:
       - name: Verify CI results
@@ -109,7 +141,8 @@ jobs:
           results=("${{ needs.yaml-lint.result }}" \
                    "${{ needs.kubeconform.result }}" \
                    "${{ needs.sops-check.result }}" \
-                   "${{ needs.commitlint.result }}")
+                   "${{ needs.commitlint.result }}" \
+                   "${{ needs.renovate-config.result }}")
           for result in "${results[@]}"; do
             if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
               echo "CI failed: one or more checks did not pass."

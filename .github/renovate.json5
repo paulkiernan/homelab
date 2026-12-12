@@ -1,24 +1,39 @@
 {
-  enabled: true,
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  // home-operations/renovate-presets is the shared preset most Kubernetes
+  // home-ops repos build on (onedr0p/home-ops, onedr0p/cluster-template,
+  // bjw-s-labs/home-ops, buroa/k8s-gitops). On top of config:recommended it
+  // adds:
+  //   - no PR rate limits
+  //   - GitHub Actions pinned to commit digests, with the version in a comment
+  //   - one manager for a `# renovate:` comment above a version in any file
+  //   - PR titles with the old and new version: feat for a minor, fix for a
+  //     patch, and `!` for a major or a 0.x minor
+  // Its talosFactory preset reads talosVersion in kubernetes/bootstrap/talos/
+  // against factory.talos.dev. Both are pinned; Renovate proposes their
+  // updates like any other.
+  extends: [
+    'github>home-operations/renovate-presets#12.0.0',
+    'github>home-operations/renovate-presets//apps/talosFactory.json5#12.0.0',
+    ':timezone(America/Los_Angeles)',
+  ],
+  dependencyDashboard: {
+    // The preset's title would open a second dashboard issue next to #589.
+    title: 'Renovate Dashboard',
+  },
   semanticCommits: 'enabled',
-  dependencyDashboard: true,
-  dependencyDashboardTitle: 'Renovate Dashboard',
+  rebaseWhen: 'conflicted',
   suppressNotifications: [
     'prIgnoreNotification',
   ],
-  rebaseWhen: 'conflicted',
-  prCreation: 'immediate',
-  prConcurrentLimit: 0,
-  platformAutomerge: true,
+  // Automerge through a PR rather than straight onto main (the preset's
+  // :automergeBranch): main is what ArgoCD deploys, so every change keeps a
+  // PR and its CI run.
+  automergeType: 'pr',
   automergeStrategy: 'squash',
   argocd: {
     managerFilePatterns: [
       '/kubernetes/argocd/apps/.+\\.yaml$/',
-    ],
-  },
-  kubernetes: {
-    managerFilePatterns: [
-      '/kubernetes/.+\\.yaml$/',
     ],
   },
   customManagers: [
@@ -85,18 +100,6 @@
       ],
       datasourceTemplate: 'docker',
     },
-    {
-      // A `# renovate: datasource=<datasource> depName=<package>` comment on
-      // the line above a value, as on the Talos and Kubernetes versions in
-      // kubernetes/bootstrap/talos/talconfig.yaml.
-      customType: 'regex',
-      managerFilePatterns: [
-        '/kubernetes/.+\\.ya?ml$/',
-      ],
-      matchStrings: [
-        '#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[^\\n:]+:\\s*["\']?(?<currentValue>[^\\s"\']+)["\']?',
-      ],
-    },
   ],
   packageRules: [
     {
@@ -117,99 +120,114 @@
       separateMinorPatch: true,
       ignoreDeprecated: true,
     },
+
+    // Labels
     {
       matchDatasources: [
         'docker',
       ],
-      enabled: true,
-      commitMessageTopic: 'container image {{depName}}',
-      commitMessageExtra: 'to {{#if isSingleVersion}}v{{{newVersion}}}{{else}}{{{newValue}}}{{/if}}',
-      matchUpdateTypes: [
-        'major',
-        'minor',
-        'patch',
+      addLabels: [
+        'renovate/image',
       ],
     },
     {
       matchDatasources: [
-        'docker',
+        'helm',
       ],
+      addLabels: [
+        'renovate/helm',
+      ],
+    },
+    {
       matchUpdateTypes: [
         'major',
       ],
-      labels: [
-        'renovate/image',
+      addLabels: [
         'dep/major',
       ],
     },
     {
-      matchDatasources: [
-        'docker',
-      ],
       matchUpdateTypes: [
         'minor',
       ],
-      labels: [
-        'renovate/image',
+      addLabels: [
         'dep/minor',
       ],
     },
     {
-      matchDatasources: [
-        'docker',
-      ],
       matchUpdateTypes: [
         'patch',
       ],
-      labels: [
-        'renovate/image',
+      addLabels: [
         'dep/patch',
       ],
     },
+
+    // Automerge. Patches automerge, and minors too unless the current version
+    // is 0.x, where a minor can break anything (the preset marks those `!`).
+    // Each waits 3 days after its release, so a broken or compromised release
+    // has time to be caught. That works only where Renovate knows the release
+    // date, which not every registry provides; without one the update is not
+    // held back. The exceptions further down turn automerge off again.
     {
-      matchDatasources: [
-        'helm',
-      ],
       matchUpdateTypes: [
-        'major',
+        'patch',
       ],
-      labels: [
-        'renovate/helm',
-        'dep/major',
-      ],
+      automerge: true,
+      minimumReleaseAge: '3 days',
+      minimumReleaseAgeBehaviour: 'timestamp-optional',
     },
     {
-      matchDatasources: [
-        'helm',
-      ],
       matchUpdateTypes: [
         'minor',
       ],
-      labels: [
-        'renovate/helm',
-        'dep/minor',
-      ],
+      matchCurrentVersion: '!/^v?0\\./',
+      automerge: true,
+      minimumReleaseAge: '3 days',
+      minimumReleaseAgeBehaviour: 'timestamp-optional',
     },
     {
-      matchDatasources: [
-        'helm',
+      // Digest-pinned actions also get digest-only updates.
+      matchManagers: [
+        'github-actions',
       ],
       matchUpdateTypes: [
-        'patch',
+        'digest',
       ],
-      labels: [
-        'renovate/helm',
-        'dep/patch',
-      ],
+      automerge: true,
+      minimumReleaseAge: '3 days',
+      minimumReleaseAgeBehaviour: 'timestamp-optional',
     },
     {
+      // Renovate releases several times a day, so take its own updates in
+      // one automerged PR a week. The workflow pins the version
+      // (renovate-version), which the renovate-config CI job also uses.
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/renovatebot/renovate',
+      ],
       matchUpdateTypes: [
         'minor',
         'patch',
       ],
       automerge: true,
-      automergeType: 'pr',
+      schedule: [
+        '* 0-5 * * 1',
+      ],
     },
+    {
+      matchManagers: [
+        'pipenv',
+        'poetry',
+      ],
+      enabled: true,
+      automerge: true,
+      automergeType: 'branch',
+    },
+
+    // Databases
     {
       // A major database bump cannot reuse the existing data directory
       // (postgres 18 refused alexispaul's v17 data in #849), so these wait for
@@ -267,16 +285,21 @@
       ],
       versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)\\.(?<build>\\d+)\\.(?<revision>\\d+)$',
     },
+
+    // Immich
     {
       // Immich upgrades can carry database migrations and breaking changes, and
       // the server and machine-learning images must stay on the same version.
-      matchDatasources: [
-        'docker',
-      ],
-      matchPackageNames: [
+      // Versions come from Immich's GitHub releases: the ghcr.io tag lists are
+      // thousands of per-commit build tags long, and lookups there came back
+      // empty. The releases are tagged like the images (v3.3.5).
+      // Matched by depName, which the override leaves alone.
+      matchDepNames: [
         'ghcr.io/immich-app/immich-server',
         'ghcr.io/immich-app/immich-machine-learning',
       ],
+      overrideDatasource: 'github-releases',
+      overridePackageName: 'immich-app/immich',
       groupName: 'immich',
       prBodyNotes: [
         '⚠️ Read the Immich release notes for breaking changes and database requirements before merging.',
@@ -286,6 +309,7 @@
       // Covers the chart as well as the images.
       matchPackageNames: [
         'ghcr.io/immich-app/**',
+        'immich-app/immich',
       ],
       automerge: false,
     },
@@ -301,41 +325,35 @@
       ],
       allowedVersions: '!/^v0\\.95\\.1$/',
     },
+
+    // Talos and Kubernetes
     {
-      matchManagers: [
-        'pipenv',
-        'poetry',
-      ],
-      enabled: true,
-      automerge: true,
-      automergeType: 'branch',
-    },
-    {
-      // Talos and Kubernetes, from talconfig.yaml. Merging one of these
-      // changes nothing on the cluster: the nodes are upgraded by hand, and
-      // only one minor version at a time. So each minor version gets its own
-      // PR, and none is automerged.
+      // talosVersion (from factory.talos.dev) and kubernetesVersion (from its
+      // `# renovate:` comment), both in kubernetes/bootstrap/talos/talconfig.yaml.
+      // Merging one of these changes nothing on the cluster: the nodes are
+      // upgraded by hand, one minor version at a time. So each minor version
+      // and each patch gets its own PR, and none is automerged. talosctl in
+      // .tool-versions comes from GitHub releases and isn't matched here.
       matchDatasources: [
+        'custom.talos-factory',
         'docker',
       ],
       matchPackageNames: [
-        'ghcr.io/siderolabs/installer',
+        'siderolabs/talos',
         'ghcr.io/siderolabs/kubelet',
       ],
       separateMinorPatch: true,
       separateMultipleMinor: true,
       automerge: false,
       prBodyNotes: [
-        '⚠️ Merging does not upgrade the cluster. Upgrade it by hand, one minor version at a time: Talos node by node with `task talos:upgrade`, Kubernetes with `task talos:upgrade-k8s`, after checking that the running Talos version supports the new Kubernetes version. Then merge, so talconfig.yaml matches the cluster.',
+        '⚠️ Merging does not upgrade the cluster. Upgrade it by hand, one minor version at a time: Talos node by node with `task talos:upgrade` (`mode=powercycle` on the amd64 nodes), Kubernetes with `task talos:upgrade-k8s`, after checking that the running Talos version supports the new Kubernetes version. Then merge, so talconfig.yaml matches the cluster.',
       ],
     },
     {
       matchDatasources: [
-        'docker',
+        'custom.talos-factory',
       ],
-      matchPackageNames: [
-        'ghcr.io/siderolabs/installer',
-      ],
+      semanticCommitScope: 'talos',
       commitMessageTopic: 'Talos',
     },
     {
@@ -345,7 +363,39 @@
       matchPackageNames: [
         'ghcr.io/siderolabs/kubelet',
       ],
+      semanticCommitScope: 'kubernetes',
       commitMessageTopic: 'Kubernetes',
+    },
+
+    // T3 Code
+    {
+      // images/t3code/Dockerfile: the base image and the `# renovate:` pins,
+      // in one PR a week. The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>
+      // and the image workflow refuses to overwrite a published tag, so each
+      // of these PRs needs a hand edit before it can merge.
+      matchFileNames: [
+        'images/t3code/Dockerfile',
+      ],
+      groupName: 't3code image',
+      schedule: [
+        '* 0-5 * * 1',
+      ],
+      automerge: false,
+      prBodyNotes: [
+        '⚠️ Before merging, bump `IMAGE_REVISION` in this PR, or reset it to 1 if `T3CODE_VERSION` moved. A new T3 version also pins a new `CHROME_VERSION` and `CHROME_SHA256`: see the comment above them. After the image is published, put its tag in `kubernetes/argocd/apps/workloads/t3code/manifests/deployment.yaml` and `db-backup.yaml`, as in the RUNBOOK\'s "Upgrading".',
+      ],
+    },
+    {
+      // These tag their releases v1.2.3; the Dockerfile's ARGs hold 1.2.3.
+      matchDatasources: [
+        'github-releases',
+      ],
+      matchPackageNames: [
+        'pingdotgg/t3code',
+        'can1357/oh-my-pi',
+        'cli/cli',
+      ],
+      extractVersion: '^v(?<version>.+)$',
     },
   ],
 }
