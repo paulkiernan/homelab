@@ -1,27 +1,33 @@
 # Repository Context for Claude
 
 ## Purpose
+
 This repository is a personal "homelab" setup that serves multiple objectives:
+
 - **Declarative Infrastructure**: All infrastructure and services are managed declaratively via GitHub
 - **Public Portfolio**: Publicly accessible as a reference/portfolio resource (e.g., for hiring managers, collaborators, or the community)
 - **Personal Services**: Hosts essential services needed for personal life
 
 ## Architecture
+
 - **Heterogeneous Kubernetes Cluster**: The homelab runs on a Kubernetes cluster with mixed hardware/nodes
 - **GitOps**: Managed via ArgoCD with automatic synchronization
 - **Key Infrastructure**:
   - **Ingress**: Traefik with Tailscale integration
   - **Networking**: MetalLB (LoadBalancer), Cloudflared, External-DNS
-  - **Storage**: NFS subdir external provisioner (`nas-nfs`, default); Synology CSI (`synology-iscsi`, an iSCSI LUN per PVC on the NAS, ReadWriteOnce, for SQLite/git-heavy workloads; only k8s-worker-05 has the iscsi-tools Talos extension so far); OpenEBS hostpath (`openebs-hostpath`)
+  - **Storage**: NFS subdir external provisioner (`nas-nfs`, default);
+    Synology CSI (`synology-iscsi`, an iSCSI LUN per PVC on the NAS, ReadWriteOnce, for SQLite/git-heavy workloads; only k8s-worker-05 has the iscsi-tools Talos extension so far);
+    OpenEBS hostpath (`openebs-hostpath`)
   - **Database**: PostgreSQL (CloudNativePG operator)
   - **Security**: cert-manager, SOPS operator for secrets
   - **Monitoring**: Grafana Cloud integration
   - **DNS**: AdGuard Home
 
 ## Services Hosted
+
 - **Immich**: Photo management and backup server
 - **Media** (`workloads/media`): qBittorrent, Radarr, Sonarr, Prowlarr and Jellyfin on the NAS `media` share; arr-config keeps the arrs' settings in git
-- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code, Pi, oh-my-pi) at https://t3.border-enigmatic.ts.net, tailnet only; image built from `images/t3code`; setup and operations in its RUNBOOK.md
+- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code, Pi, oh-my-pi) at <https://t3.border-enigmatic.ts.net>, tailnet only; image built from `images/t3code`; setup and operations in its RUNBOOK.md
 - **Personal websites**: disconnect, paulynomial-index, gibson, taqueria-bonjour
 - **Dashboard**: Hajimari
 
@@ -40,21 +46,25 @@ task --list
 #### Common Tasks
 
 **SOPS/Secrets:**
+
 - `task sops:encrypt` - Encrypt all unencrypted SOPS files in the repository
 - `task sops:re-encrypt` - Re-encrypt all SOPS files (useful after key rotation)
 
 **Kubernetes:**
+
 - `task kubernetes:resources` - List common cluster resources (useful for debugging)
 - `task kubernetes:kubeconform` - Validate all Kubernetes manifests
 - `task kubernetes:locate-node node=k8s-worker-02` - Blink a Raspberry Pi's LEDs to find it in the rack
 
 **T3 Code:**
+
 - `task t3code:shell` - Shell in the T3 Code pod as the agent user (provider logins)
 - `task t3code:pair label=<device>` - One-time pairing link on the tailnet URL for a phone or browser
 - `task t3code:sessions` - List paired devices
 - `task t3code:logs` - Follow the T3 Code server's logs
 
 **ArgoCD:**
+
 - `task argo:bootstrap` - Bootstrap ArgoCD and deploy the root app-of-apps
 
 #### Adding New Tasks
@@ -67,6 +77,7 @@ task --list
 4. Document the new task in this file
 
 Example task structure:
+
 ```yaml
 my-task:
   desc: Description of what this task does
@@ -78,6 +89,7 @@ my-task:
 ```
 
 ### CRITICAL: Testing Pattern for Cluster Changes
+
 When making changes to cluster configurations, **always follow this workflow**:
 
 1. **Code & Commit**: Make changes to YAML manifests and commit to repository
@@ -87,6 +99,7 @@ When making changes to cluster configurations, **always follow this workflow**:
 5. **Verify Deployment**: Check the results using kubectl commands
 
 ### Verification Commands
+
 After ArgoCD syncs, use these commands to verify deployments:
 
 ```bash
@@ -104,6 +117,7 @@ kubectl describe <resource-type> <resource-name> -n <namespace>
 ```
 
 ### Important Notes
+
 - **Do NOT manually apply manifests** with `kubectl apply` - let ArgoCD handle deployments
 - **Observe, don't force-sync**: ArgoCD auto-sync is enabled; just monitor the status
 - **Changes must be committed first**: Never test uncommitted changes directly on the cluster
@@ -120,21 +134,22 @@ This cluster uses the [SOPS Operator](https://github.com/isindir/sops-secrets-op
 
 1. **Create a SopsSecret manifest** (not a plain Kubernetes Secret):
 
-```yaml
-apiVersion: isindir.github.com/v1alpha3
-kind: SopsSecret
-metadata:
-  name: my-app-secret
-  namespace: my-namespace
-spec:
-  secretTemplates:
-    - name: my-app-secret
-      stringData:
-        username: my-username
-        password: my-secure-password
-```
+   ```yaml
+   apiVersion: isindir.github.com/v1alpha3
+   kind: SopsSecret
+   metadata:
+     name: my-app-secret
+     namespace: my-namespace
+   spec:
+     secretTemplates:
+       - name: my-app-secret
+         stringData:
+           username: my-username
+           password: my-secure-password
+   ```
 
 2. **Encrypt the file using SOPS**:
+
    ```bash
    # Encrypt all unencrypted SOPS files
    task sops:encrypt
@@ -142,32 +157,36 @@ spec:
    # Or manually encrypt a specific file
    sops --encrypt --in-place path/to/secret.sops.yaml
    ```
+
    - The repository is configured with AGE encryption keys in `.sops.yaml`
    - SOPS will automatically encrypt the `stringData` field values
    - The SOPS operator in the cluster will decrypt these at runtime
 
 3. **Reference the secret** in your deployments like a normal Kubernetes secret:
 
-```yaml
-env:
-  - name: DB_PASSWORD
-    valueFrom:
-      secretKeyRef:
-        name: my-app-secret
-        key: password
-```
+   ```yaml
+   env:
+     - name: DB_PASSWORD
+       valueFrom:
+         secretKeyRef:
+           name: my-app-secret
+           key: password
+   ```
 
 #### Examples
+
 - Database credentials: `kubernetes/argocd/apps/workloads/immich/manifests/db-credentials.secret.sops.yaml`
 - MariaDB secrets: `kubernetes/argocd/apps/workloads/booklore/manifests/mariadb-secret.sops.yaml`
 
 #### Never Commit Plain Secrets
+
 - ❌ Do NOT use `kind: Secret` with plain text values
 - ✅ Always use `kind: SopsSecret` with encrypted values
 - The SOPS operator automatically creates the corresponding Kubernetes Secret from the SopsSecret
 
 ## Repository Structure
-```
+
+```text
 kubernetes/
 ├── bootstrap/argocd/          # ArgoCD bootstrap configs
 │   └── root-applicationset.yaml  # Root ApplicationSet for app-of-apps pattern
@@ -179,7 +198,9 @@ kubernetes/
 ```
 
 ## Philosophy
-This repository demonstrates infrastructure-as-code practices, GitOps workflows, and practical Kubernetes administration in a real-world personal computing environment. The entire homelab state is version-controlled, making it reproducible, auditable, and a living portfolio of DevOps/SRE capabilities.
+
+This repository demonstrates infrastructure-as-code practices, GitOps workflows, and practical Kubernetes administration in a real-world personal computing environment.
+The entire homelab state is version-controlled, making it reproducible, auditable, and a living portfolio of DevOps/SRE capabilities.
 
 ---
-*Last updated: 2025-12-30*
+Last updated: 2025-12-30
