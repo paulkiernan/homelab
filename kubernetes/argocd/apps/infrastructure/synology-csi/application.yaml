@@ -1,0 +1,97 @@
+---
+# Synology CSI driver: each PVC on the `synology-iscsi` StorageClass becomes a
+# thin-provisioned iSCSI LUN on the NAS (192.168.1.2, /volume1), formatted ext4
+# by the node. The NAS stays the one place data lives, but the pod sees a local
+# filesystem: metadata-heavy work (git, npm install, SQLite) runs from the
+# node's page cache instead of a network round trip per file operation, and
+# SQLite gets real local locking, which it doesn't over NFS.
+#
+# Trade-offs against nas-nfs: a LUN mounts on one node at a time
+# (ReadWriteOnce), and DSM shows it as a LUN, not as browsable files.
+#
+# Requirements outside this app:
+#   - Talos: the siderolabs/iscsi-tools extension (schematics/nuc.yaml). Only
+#     k8s-worker-05 runs it so far, so the node plugin is pinned there; add a
+#     node to the list below after `task talos:upgrade` puts it on the new
+#     schematic.
+#   - DSM: SAN Manager installed, and a dedicated admin user for the driver
+#     with 2-step verification off. Its login and DSM's CA certificate go in
+#     manifests/client-info.sops.yaml.
+#
+# Chart: deploy/helm in the upstream repo (not published to a Helm repo), at
+# the same tag as the image. v1.3.1, because the v1.4.0 image was never pushed
+# to Docker Hub. v1.2.1+ can call Talos's iscsiadm by absolute path through
+# --chroot-dir=/host (the chart default) and --iscsiadm-path below. The chart's
+# `helm.sh/hook: test` PVC and Job are never created: ArgoCD ignores hooks it
+# doesn't support. Snapshot resources only render when the VolumeSnapshot CRDs
+# exist, which they don't here.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: synology-csi
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/SynologyOpenSource/synology-csi
+      targetRevision: v1.3.1
+      path: deploy/helm
+      helm:
+        valuesObject:
+          # The login lives in a SopsSecret (manifests/), not in Helm values.
+          clientInfoSecret:
+            create: false
+            name: client-info-secret
+          images:
+            plugin:
+              image: synology/synology-csi
+              # Pinned rather than following the chart's appVersion, so a chart
+              # bump can't point at an image tag that doesn't exist.
+              tag: v1.3.1
+          node:
+            affinity:
+              nodeAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  nodeSelectorTerms:
+                    - matchExpressions:
+                        - key: kubernetes.io/hostname
+                          operator: In
+                          values:
+                            - k8s-worker-05
+            # Where the iscsi-tools extension puts iscsiadm on the Talos host.
+            extraArgs:
+              - --iscsiadm-path=/usr/local/sbin/iscsiadm
+          storageClasses:
+            # The chart's example class has no location; replaced by the one below.
+            synology-iscsi-storage:
+              disabled: true
+            synology-iscsi:
+              # Retain: deleting a PVC, or pruning an app, leaves the LUN on the
+              # NAS. Delete it by hand in SAN Manager once it's really unwanted.
+              reclaimPolicy: Retain
+              # Create the LUN once the pod is scheduled, not when the PVC is.
+              volumeBindingMode: WaitForFirstConsumer
+              parameters:
+                dsm: "192.168.1.2"
+                protocol: iscsi
+                location: /volume1
+                fsType: ext4
+    - repoURL: https://github.com/paulkiernan/homelab
+      targetRevision: HEAD
+      path: kubernetes/argocd/apps/infrastructure/synology-csi/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: synology-csi
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    # The node plugin is privileged with host networking and host mounts, as
+    # every block-storage CSI node plugin is.
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: privileged
