@@ -85,6 +85,18 @@
       ],
       datasourceTemplate: 'docker',
     },
+    {
+      // A `# renovate: datasource=<datasource> depName=<package>` comment on
+      // the line above a value, as on the Talos and Kubernetes versions in
+      // kubernetes/bootstrap/talos/talconfig.yaml.
+      customType: 'regex',
+      managerFilePatterns: [
+        '/kubernetes/.+\\.ya?ml$/',
+      ],
+      matchStrings: [
+        '#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s*\\n[^\\n:]+:\\s*["\']?(?<currentValue>[^\\s"\']+)["\']?',
+      ],
+    },
   ],
   packageRules: [
     {
@@ -297,6 +309,43 @@
       enabled: true,
       automerge: true,
       automergeType: 'branch',
+    },
+    {
+      // Talos and Kubernetes, from talconfig.yaml. Merging one of these
+      // changes nothing on the cluster: the nodes are upgraded by hand, and
+      // only one minor version at a time. So each minor version gets its own
+      // PR, and none is automerged.
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/siderolabs/installer',
+        'ghcr.io/siderolabs/kubelet',
+      ],
+      separateMinorPatch: true,
+      separateMultipleMinor: true,
+      automerge: false,
+      prBodyNotes: [
+        '⚠️ Merging does not upgrade the cluster. Upgrade it by hand, one minor version at a time: Talos node by node with `task talos:upgrade`, Kubernetes with `task talos:upgrade-k8s`, after checking that the running Talos version supports the new Kubernetes version. Then merge, so talconfig.yaml matches the cluster.',
+      ],
+    },
+    {
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/siderolabs/installer',
+      ],
+      commitMessageTopic: 'Talos',
+    },
+    {
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/siderolabs/kubelet',
+      ],
+      commitMessageTopic: 'Kubernetes',
     },
   ],
 }
