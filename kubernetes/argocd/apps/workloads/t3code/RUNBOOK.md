@@ -26,8 +26,9 @@ of reach.
   mounted and no RBAC. The image and the PVC have no kubeconfig.
 - **No privileges.** The pod runs as UID/GID 1000 (`agent`) with
   `runAsNonRoot`. It drops ALL capabilities and sets
-  `allowPrivilegeEscalation: false` and RuntimeDefault seccomp. The image's
-  programs belong to root, so an agent can't change them.
+  `allowPrivilegeEscalation: false` and RuntimeDefault seccomp. The root
+  filesystem is read-only; only the home directory, `/tmp`, `/var/tmp` and
+  `/dev/shm` are writable.
 - **Network.** In the `agents` namespace everything is denied unless a policy
   allows it:
   - Inbound: only the Tailscale operator's proxy for this namespace, on port 3773.
@@ -62,9 +63,6 @@ of reach.
 3. **The Synology CSI node plugin is privileged**, with host networking and
    host mounts, like every block-storage CSI driver. It runs in its own
    namespace, `synology-csi`, not next to the agents.
-4. `readOnlyRootFilesystem` is **off until tested**. As UID 1000 the container
-   can't write to the image's directories anyway. Try `true` in
-   `manifests/deployment.yaml` once everything works.
 
 What an agent **can** reach: everything in `/home/agent`, which includes your
 Claude, Pi, omp and gh logins, and anything on the internet that those logins
@@ -81,7 +79,7 @@ builds and tests.
   worker-05's memory runs short, which protects music-assistant.
 - No CPU limit, because throttling an agent mid-build only makes it slower.
 - `/dev/shm` (1 Gi, in memory) counts against the memory limit.
-- `/tmp` is an 8 Gi `emptyDir` on the node's disk.
+- `/tmp` and `/var/tmp` share an 8 Gi `emptyDir` on the node's disk.
 
 ## Before the first deploy
 
@@ -522,8 +520,10 @@ profile, which would apply to the agents too:
 - or a `Localhost` profile that allows user namespaces, pushed to the node
   through a Talos machine config patch.
 
-This is reasoned from how the profiles work, not observed. When the pod first
-runs, the sandbox can be tried by setting the variable to `1`.
+Checked locally under Docker's default seccomp profile, which RuntimeDefault
+follows, with the pod's other restrictions: with the sandbox on, Chrome exits
+with "No usable sandbox!" and `unshare -U` is refused; with it off, pages
+render.
 
 ## Troubleshooting
 

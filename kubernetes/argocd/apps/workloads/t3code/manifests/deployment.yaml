@@ -11,8 +11,9 @@ metadata:
     app: t3code
 spec:
   # One server per state directory, and never two at once, even during a
-  # rollout: two servers on one ~/.t3 would both drive the same threads, and
-  # the iSCSI volume mounts on one node at a time.
+  # rollout: T3 holds a lock on ~/.t3 (userdata/server-owner.sqlite), so a
+  # second pod would fail until the first exits, and the iSCSI volume mounts
+  # on one node at a time.
   replicas: 1
   strategy:
     type: Recreate
@@ -141,10 +142,10 @@ spec:
               memory: 6Gi
           securityContext:
             allowPrivilegeEscalation: false
-            # Off until it has been tested against T3 and the agents. As UID
-            # 1000 the container can't change the image anyway: /usr, /opt and
-            # /etc belong to root, and /tmp and /dev/shm are volumes below.
-            readOnlyRootFilesystem: false
+            # Writable: /home/agent (PVC), /tmp and /var/tmp (node disk) and
+            # /dev/shm (memory), all volumes below. Tested with T3, Chrome and
+            # the agent CLIs.
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           volumeMounts:
@@ -152,6 +153,10 @@ spec:
               mountPath: /home/agent
             - name: tmp
               mountPath: /tmp
+              subPath: tmp
+            - name: tmp
+              mountPath: /var/tmp
+              subPath: var-tmp
             - name: dshm
               mountPath: /dev/shm
             # - name: anthropic-console
@@ -161,7 +166,8 @@ spec:
         - name: home
           persistentVolumeClaim:
             claimName: t3code-home
-        # Scratch space for agents and Chrome, on the node's disk.
+        # Scratch space for agents and Chrome (/tmp and /var/tmp), on the
+        # node's disk.
         - name: tmp
           emptyDir:
             sizeLimit: 8Gi

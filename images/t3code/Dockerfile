@@ -57,10 +57,15 @@ RUN deb="gh_${GH_VERSION}_linux_$(dpkg --print-architecture).deb" \
 # T3 Code through the official installer, which verifies the release archive
 # against its SHA256SUMS. T3CODE_HOME here only says where the program goes;
 # at runtime T3 keeps its state in its default home, ~/.t3, on the PVC.
+# The installer unpacks into a mktemp directory (mode 0700) and keeps the
+# archive's file owner (UID 1001), so hand the tree to root and make it
+# readable, but not writable, by the agent user.
 RUN curl -fsSLo /tmp/t3-install.sh https://t3.codes/install.sh \
     && T3CODE_VERSION="${T3CODE_VERSION}" T3CODE_HOME=/opt/t3 T3CODE_INSTALL_BIN_DIR=/usr/local/bin \
         sh /tmp/t3-install.sh \
     && rm /tmp/t3-install.sh \
+    && chown -R root:root /opt/t3 \
+    && chmod -R a+rX,go-w /opt/t3 \
     && t3 --version
 
 # Claude Code: its postinstall script picks the native binary for this
@@ -94,6 +99,7 @@ RUN [ "$(dpkg --print-architecture)" = amd64 ] \
     && mkdir -p "${dir}" /tmp/chrome \
     && unzip -q /tmp/chrome.zip -d /tmp/chrome \
     && mv /tmp/chrome/chrome-headless-shell-linux64/* "${dir}/" \
+    && chmod -R a+rX,go-w /opt/t3-browser \
     && rm -rf /tmp/chrome /tmp/chrome.zip \
     && t3 browser setup --base-dir /opt/t3-browser \
     && rm -rf /var/lib/apt/lists/* \
@@ -112,8 +118,18 @@ RUN usermod --login agent --home /home/agent --move-home node \
 #     the server applied to itself would be lost on the next restart anyway.
 #   - New threads start in Auto, not T3's default of Full access. Only a
 #     default: Settings or the composer can still change it per thread.
+# The directory first: COPY --chmod would give the parent it creates 0644 too,
+# which nobody but root can enter.
+RUN install -d -m 0755 /etc/t3code
 COPY --chmod=0644 policy.json /etc/t3code/policy.json
-RUN t3 policy check /etc/t3code/policy.json
+
+# Login shells, which T3 uses to find and start providers, get their PATH from
+# /etc/profile, which drops the ENV PATH below; put ~/.local/bin (npm -g, see
+# NPM_CONFIG_PREFIX) back, after the image's own tools.
+RUN printf '%s\n' \
+        '# ~/.local/bin after the image tools (images/t3code/Dockerfile).' \
+        'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin" ;; esac' \
+        > /etc/profile.d/t3code-path.sh
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/t3code-entrypoint
 
@@ -128,6 +144,16 @@ ENV HOME=/home/agent \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/agent/.local/bin
 
 USER 1000:1000
+
+# Everything above was installed and checked as root; check it again as the
+# user that runs it, with a throwaway HOME so nothing lands in the image.
+RUN export HOME=/tmp/verify \
+    && t3 --version && t3 policy check /etc/t3code/policy.json \
+    && bash -lc 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) exit 1 ;; esac' \
+    && claude --version && pi --version && omp --version && gh --version \
+    && /opt/t3-browser/tools/chrome-headless-shell/linux64/*/chrome-headless-shell --version \
+    && rm -rf /tmp/verify
+
 WORKDIR /home/agent
 EXPOSE 3773
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/t3code-entrypoint"]
