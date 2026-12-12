@@ -113,17 +113,18 @@ spec:
                   done
                   prev=""
                   (( ${#snaps[@]} )) && prev=${snaps[-1]}
+
+                  db="$DATA/.t3/userdata/statev2.sqlite"
+                  if [[ ! -f $db ]]; then
+                    echo "no T3 database at $db; is the volume mounted?" >&2
+                    exit 1
+                  fi
                   tmp="$OUT/$name.tmp"
                   mkdir "$tmp"
 
                   # T3's database: the online backup API takes a consistent
                   # copy while the server keeps writing. A plain copy of the
                   # file can capture a torn database.
-                  db="$DATA/.t3/userdata/statev2.sqlite"
-                  if [[ ! -f $db ]]; then
-                    echo "no T3 database at $db; is the volume mounted?" >&2
-                    exit 1
-                  fi
                   sqlite3 "$db" ".timeout 30000" ".backup '$tmp/statev2.sqlite'"
                   sqlite3 "$tmp/statev2.sqlite" "PRAGMA journal_mode=DELETE;" >/dev/null
                   rm -f "$tmp/statev2.sqlite-wal" "$tmp/statev2.sqlite-shm"
@@ -145,6 +146,8 @@ spec:
                   /lost+found/
                   # The live database, copied above.
                   /.t3/userdata/statev2.sqlite*
+                  # The running server's ownership lock, not data.
+                  /.t3/userdata/server-owner.sqlite*
                   # Login tokens.
                   /.claude/.credentials.json
                   /.config/gh/hosts.yml
