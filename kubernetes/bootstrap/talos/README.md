@@ -74,7 +74,9 @@ them. Two settings keep using them:
 
 ## Left out for now
 
-`all/90-not-yet.yaml` and `control-plane/90-not-yet.yaml` remove documents that Talos 1.14 adds
-for new clusters: workload isolation, a weekly fstrim, and anonymous API access limited to the
-health endpoints. The nodes were installed without them, so the move to topf changes nothing
-there. Turn each one on by itself.
+`all/90-not-yet.yaml` removes two documents that Talos 1.14 adds for new clusters: workload
+isolation and a weekly fstrim. The nodes were installed without them. Turn each one on by itself.
+
+Don't remove `KubeAuthenticationConfig`, which limits anonymous API server access to `/livez`,
+`/readyz` and `/healthz`. Without it, Talos 1.14 gives kube-apiserver an empty authentication
+config file and kube-apiserver doesn't start. `talosctl validate` doesn't catch this.
