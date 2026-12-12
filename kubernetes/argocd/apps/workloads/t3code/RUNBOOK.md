@@ -109,36 +109,44 @@ too, and add it to the node list in `infrastructure/synology-csi/application.yam
 
 ### 2. Prepare the NAS (Synology prerequisites)
 
-1. **Package Center**: install **SAN Manager**.
-2. **Control Panel → User & Group**: create a user for the driver, such as
-   `k8s-csi`, in the **administrators** group. The driver needs admin rights
-   to create LUNs and iSCSI targets. Give it a long random password, and leave
-   2-step verification **off** for this user, because the driver can't answer it.
-3. Check how DSM's HTTPS certificate is named, from the LAN:
+The NAS side is set up as follows. Keep it that way, or repeat it on a rebuilt NAS:
 
-   ```sh
-   openssl s_client -connect 192.168.1.2:5001 -showcerts </dev/null 2>/dev/null \
-     | openssl x509 -noout -subject -ext subjectAltName
-   ```
-
-   Then **Control Panel → Security → Certificate → Export certificate**. For
-   DSM's self-signed default, the export holds `syno-ca-cert.pem`, the CA that
-   signed it.
-4. Put the login and the CA into the driver's secret:
+1. **SAN Manager** is installed (built into DSM 7).
+2. **DSM user `k8s-csi`** (Control Panel → User & Group). The driver needs
+   admin rights to create LUNs and iSCSI targets, so it is an administrator,
+   with everything else taken away:
+   - groups `administrators` and `users`
+   - **No access** to every shared folder (a user's No access beats the
+     group's Read/Write)
+   - every application **denied** except **DSM**, whose Web API the driver
+     uses
+   - not allowed to change its own password, no notification mail
+   - 2-step verification **off**: the driver can't answer it.
+     "Enforce 2-factor authentication" (Security → Account) is off for the
+     administrators group.
+3. **Adaptive MFA** for administrators (Security → Account) is **on**. If DSM
+   ever rates the driver's password-only login as risky, it asks for a second
+   factor that the driver can't give, and provisioning fails with a login
+   error in the controller's logs. If that happens, turn Adaptive MFA off;
+   that applies to every administrator account.
+4. **Firewall**: enabled, but the LAN interface (Bond 1) has no rules and
+   allows unmatched traffic, so the nodes reach 5001 (DSM) and 3260 (iSCSI).
+   If you add rules there, allow both from 192.168.1.200–205.
+5. **Certificate**: DSM serves its built-in self-signed certificate (CN/SAN
+   `synology`, issued by the NAS's own "Synology Inc. CA", renewed yearly).
+   `client-info.sops.yaml` checks it with `tlsServerName: synology` and that
+   CA in `tlsCACert`: export it from Control Panel → Security → Certificate
+   → Export certificate and use `syno-ca-cert.pem` from the zip.
+6. Put the password in the driver's secret, replacing
+   `REPLACE_WITH_K8S_CSI_PASSWORD`; keep the quotes:
 
    ```sh
    sops kubernetes/argocd/apps/infrastructure/synology-csi/manifests/client-info.sops.yaml
    ```
 
-   - `username` and `password`: the user from step 2.
-   - `tlsServerName`: a name from the certificate's subject or SAN, such as
-     `synology`.
-   - `tlsCACert`: the contents of `syno-ca-cert.pem`, indented under the `|`.
-   - If you can't get a CA, replace both TLS lines with
-     `insecureSkipVerify: true`. That works, but then anything on the LAN that
-     can intercept 192.168.1.2:5001 sees the admin login.
-5. Optional: if volume1 is Btrfs, SAN Manager can snapshot the LUN on a
-   schedule. That gives point-in-time copies on top of the nightly backup.
+7. Volume 1 is **Btrfs**, so SAN Manager can snapshot the LUN on a schedule
+   (SAN Manager → LUN → Snapshot), which gives point-in-time copies on top of
+   the nightly backup.
 
 LUNs are thin, so the 100 Gi only uses what is written. The StorageClass is
 `Retain`: deleting the PVC, or the whole app, leaves the LUN on the NAS until
