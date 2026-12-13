@@ -16,7 +16,7 @@ on: # yamllint disable-line rule:truthy
         type: boolean
   # Off the hour, when GitHub's scheduler is least busy.
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "17 */2 * * *"
   # A config change takes effect at once instead of at the next scheduled run.
   push:
     branches:
