@@ -3,6 +3,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - pvcs.yaml
+  - shared-bookdrop.yaml
   - mariadb-secret.sops.yaml
   - mariadb.yaml
   - db-backup.yaml
