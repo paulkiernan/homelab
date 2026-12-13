@@ -16,6 +16,28 @@ spec:
       labels:
         app: booklore
     spec:
+      # Cold start takes 26-40s on the amd64 nodes and 100-420s on the Pis, and
+      # with one replica every restart or reschedule is an outage that long.
+      # Prefer worker-05; leader-01 is kept for Jellyfin and the control plane,
+      # and worker-04 has 4 GB. Soft, so a down worker-05 falls back to a Pi.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - k8s-leader-01
+                      - k8s-worker-04
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values:
+                      - amd64
       initContainers:
         - name: wait-for-mariadb
           image: busybox:1.38
@@ -23,7 +45,7 @@ spec:
       containers:
         - name: booklore
           image: ghcr.io/grimmory-tools/grimmory:v3.6.0
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           env:
             - name: DATABASE_URL
               value: "jdbc:mariadb://mariadb:3306/booklore"
@@ -41,6 +63,11 @@ spec:
             # https://github.com/grimmory-tools/grimmory/issues/2861
             - name: SPRING_THREADS_VIRTUAL_ENABLED
               value: "false"
+            # Grimmory caps Tomcat at 10 threads because it expects virtual
+            # threads. On platform threads that cap would queue probes behind
+            # slow NFS reads, so restore the Spring Boot default.
+            - name: SERVER_TOMCAT_THREADS_MAX
+              value: "200"
             - name: DISK_TYPE
               value: "LOCAL"
             - name: TZ
