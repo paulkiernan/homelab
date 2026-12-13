@@ -68,11 +68,19 @@ spec:
         - grafana
         - home
         - immich
+        - jellyfin
         - music
         - paperless
         - piano
+        - prowlarr
+        - radarr
+        - shelfmark
+        - sonarr
+        - t3
         - tidewood
+        - torrents
         - traefik
+        - trailarr
         - uptime
         - vtt
     excluded:
