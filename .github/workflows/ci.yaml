@@ -100,6 +100,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Install kubeconform and kustomize
@@ -108,6 +109,22 @@ jobs:
             | tar xz -C /usr/local/bin kubeconform
           curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
             | tar xz -C /usr/local/bin kustomize
+
+      # Use the policy on the PR base. The merge checkout includes both
+      # parents at depth two, even when the PR also edits the policy.
+      - name: Review public site changes against trusted base policy
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 -I -m venv "$RUNNER_TEMP/site-check"
+          python="$RUNNER_TEMP/site-check/bin/python"
+          "$python" -I -m pip install --quiet --only-binary=:all: PyYAML==6.0.4
+          git show "$BASE_SHA:kubernetes/argocd/apps/infrastructure/homelab-mcp/review.py" > "$RUNNER_TEMP/review.py"
+          "$python" -I "$RUNNER_TEMP/review.py" "$BASE_SHA"
+
+      - name: Test diagnostics offline
+        working-directory: kubernetes/argocd/apps/infrastructure/homelab-mcp
+        run: python3 -B -m unittest -v test_diagnostics
 
       # Catches what ArgoCD would only find at sync: a missing resource file,
       # a patch that matches nothing, a broken generator.
