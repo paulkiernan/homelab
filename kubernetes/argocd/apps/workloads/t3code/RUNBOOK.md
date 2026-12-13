@@ -331,6 +331,18 @@ per thread from the composer (`mod+shift+a`).
   local images, but only in Full access threads.
 - A virtual desktop with screen recording is phase 2 (not built yet).
 
+## Validation tools
+
+From a checkout in T3, run `task --list`. Task, Kustomize, kubeconform,
+yq, SOPS, ShellCheck, actionlint, zizmor, yamllint and PyYAML live in
+`/usr/local` outside the home volume. Run `task t3code:review-sites` for
+public-site PRs. Use `actionlint` and `zizmor --offline .github/workflows`
+to check workflow changes before handing off a patch.
+
+New SOPS files use the public recipients in `.sops.yaml`. Decryption and
+key rotation stay on a trusted workstation. Never put a private key or
+admin kubeconfig in the T3 pod. Use disposable data for encryption tests.
+
 ## Upgrading
 
 The image pins every version in `images/t3code/Dockerfile`. Self-updates are
@@ -345,6 +357,11 @@ button for this server.** Any provider update it installs lands in
      entry). If you forget the Chrome pair, nothing breaks: T3 downloads its
      own copy to the PVC the first time a tab opens.
    - **Claude Code, Pi, omp or gh**: bump the version and `IMAGE_REVISION`.
+   - **Validation tools**: match CI and `.tool-versions` where possible.
+     Verify the Linux amd64 asset checksums in `images/t3code/install-validation.sh`
+     against upstream releases. Check the CPython wheel hashes in
+     `images/t3code/requirements.txt` when changing versions or Debian releases.
+     Bump `IMAGE_REVISION` and review Renovate's grouped image PR.
 2. Open a PR. The workflow builds the image without pushing it.
 3. Merge. The workflow pushes `ghcr.io/paulkiernan/t3code:<version>-<revision>`.
    It refuses to overwrite an existing tag.
