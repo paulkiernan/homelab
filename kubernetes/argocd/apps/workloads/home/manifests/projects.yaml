@@ -7,8 +7,145 @@
 #
 # Each item: name, href, description, icon (emoji or text), external (opens new tab)
 
+# Order matters: the groups are for the household first (things Alexis and Paul
+# open day to day, in plain words), then the machinery, then Paul's projects.
+# Addresses ending in border-enigmatic.ts.net only open with Tailscale on.
+
 groups:
-  - name: "Projects"
+  - name: "Everyday"
+    items:
+      - name: "Photos"
+        href: "https://immich.border-enigmatic.ts.net"
+        description: "Our photo and video library (Immich)"
+        icon: "📸"
+        external: false
+      - name: "Movies & TV"
+        href: "https://jellyfin.border-enigmatic.ts.net"
+        description: "Watch in a browser; same library as the Apple TV (Jellyfin)"
+        icon: "🍿"
+        external: false
+      - name: "Books"
+        href: "https://books.paulynomial.com"
+        description: "Our ebook library (Grimmory)"
+        icon: "📚"
+        external: true
+      - name: "Find a book"
+        href: "https://shelfmark.border-enigmatic.ts.net"
+        description: "Search for an ebook and send it to Books (Shelfmark)"
+        icon: "🔎"
+        external: false
+      - name: "Music"
+        href: "https://music.border-enigmatic.ts.net"
+        description: "Play music on the house speakers (Music Assistant)"
+        icon: "🎵"
+        external: false
+      - name: "Documents"
+        href: "https://paperless.border-enigmatic.ts.net"
+        description: "Scanned mail and paperwork, searchable (Paperless)"
+        icon: "🗂️"
+        external: false
+      - name: "House controls"
+        href: "http://homeassistant.border-enigmatic.ts.net:8123"
+        description: "Lights and heaters (Home Assistant)"
+        icon: "🏡"
+        external: false
+
+  - name: "Tidewood & us"
+    items:
+      - name: "Tidewood booking"
+        href: "https://tidewood.alexispaul.net"
+        description: "Who is staying at the house and when"
+        icon: "🌲"
+        external: true
+      - name: "Our wedding site"
+        href: "https://alexispaul.net"
+        description: "alexispaul.net"
+        icon: "💍"
+        external: true
+      - name: "Ireland trip"
+        href: "https://ireland.alexispaul.net"
+        description: "Our Ireland trip site"
+        icon: "☘️"
+        external: true
+
+  - name: "Add movies & shows"
+    items:
+      - name: "Add a movie"
+        href: "https://radarr.border-enigmatic.ts.net"
+        description: "Search for a film; it shows up in Movies & TV when ready (Radarr)"
+        icon: "🎬"
+        external: false
+      - name: "Add a TV show"
+        href: "https://sonarr.border-enigmatic.ts.net"
+        description: "Search for a series; new episodes arrive on their own (Sonarr)"
+        icon: "📺"
+        external: false
+
+  - name: "Game night"
+    items:
+      - name: "D&D player site"
+        href: "https://dnd.paulynomial.com"
+        description: "Campaign pages for players"
+        icon: "🐉"
+        external: true
+      - name: "Tabletop map"
+        href: "https://vtt.paulynomial.com"
+        description: "Shared battle map (Dungeon Revealer)"
+        icon: "🗺️"
+        external: true
+
+  - name: "Is something down?"
+    items:
+      - name: "House guide"
+        href: "https://github.com/paulkiernan/homelab/blob/main/docs/household.md"
+        description: "What everything is, getting on Tailscale, what to try first"
+        icon: "📖"
+        external: true
+      - name: "Status"
+        href: "https://uptime.border-enigmatic.ts.net"
+        description: "Green or red for each service (Uptime Kuma)"
+        icon: "🚥"
+        external: false
+      - name: "Grafana"
+        href: "https://grafana.border-enigmatic.ts.net"
+        description: "Graphs and alerts"
+        icon: "📈"
+        external: false
+
+  - name: "Under the hood"
+    items:
+      - name: "ArgoCD"
+        href: "https://argocd.border-enigmatic.ts.net"
+        description: "GitOps continuous delivery"
+        icon: "🔁"
+        external: false
+      - name: "Traefik"
+        href: "https://traefik.border-enigmatic.ts.net"
+        description: "Reverse proxy and ingress"
+        icon: "🚦"
+        external: false
+      - name: "AdGuard Home"
+        href: "https://adguard.border-enigmatic.ts.net"
+        description: "Network-wide ad blocking"
+        icon: "🛡️"
+        external: false
+      - name: "Downloads"
+        href: "https://torrents.border-enigmatic.ts.net"
+        description: "qBittorrent queue"
+        icon: "⬇️"
+        external: false
+      - name: "Prowlarr"
+        href: "https://prowlarr.border-enigmatic.ts.net"
+        description: "Indexers for Radarr and Sonarr"
+        icon: "🧭"
+        external: false
+      - name: "T3 Code"
+        href: "https://t3.border-enigmatic.ts.net"
+        description: "Always-on coding agents"
+        icon: "🤖"
+        external: false
+
+  - name: "Paul's projects"
     items:
       - name: "entrainment"
         href: "https://github.com/paulkiernan/entrainment"
@@ -49,43 +186,6 @@ groups:
         href: "https://github.com/paulkiernan/homelab"
         description: "k8s GitOps cluster"
         icon: "🧰"
-        external: true
-
-  # --- Ported from the previous gethomepage dashboard (nothing lost) ---
-  - name: "Infrastructure"
-    items:
-      - name: "ArgoCD"
-        href: "https://argocd.border-enigmatic.ts.net"
-        description: "GitOps continuous delivery"
-        icon: "🔁"
-        external: false
-      - name: "Traefik"
-        href: "https://traefik.border-enigmatic.ts.net"
-        description: "Reverse proxy and ingress"
-        icon: "🚦"
-        external: false
-      - name: "AdGuard Home"
-        href: "https://adguard.border-enigmatic.ts.net"
-        description: "Network-wide ad blocking"
-        icon: "🛡️"
-        external: false
-
-  - name: "Media & Personal"
-    items:
-      - name: "Immich"
-        href: "https://immich.border-enigmatic.ts.net"
-        description: "Photo and video backup"
-        icon: "📸"
-        external: false
-      - name: "Shelfmark"
-        href: "https://shelfmark.border-enigmatic.ts.net"
-        description: "Find ebooks for Grimmory"
-        icon: "🔎"
-        external: false
-      - name: "Grimmory"
-        href: "https://books.paulynomial.com"
-        description: "Digital book library"
-        icon: "📚"
         external: true
       - name: "Gibson WebGL"
         href: "https://gibson.border-enigmatic.ts.net"
