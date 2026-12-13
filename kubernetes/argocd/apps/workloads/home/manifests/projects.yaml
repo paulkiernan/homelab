@@ -1,107 +1,157 @@
-# Curated links shown on the homepage. Add a new project here and it shows up on
-# the next page refresh (the backend reads this file per request). In the cluster
-# this is mounted as a ConfigMap; edit + git push and ArgoCD syncs it.
-#
-# Helper:  python scripts/update_projects.py   # scans ~/workspace + GitHub and
-#                                               # prints entries you can paste below.
-#
-# Each item: name, href, description, icon (emoji or text), external (opens new tab)
-
+---
+# The home ConfigMap mounts this catalog alongside config.yaml.
+# Use pinned for default shortcuts and surf or fishing tags for trip resources.
+# Mark personal links private even when the destination has a public URL.
+# This file is versioned. Never include credentials or access tokens.
 groups:
-  - name: "Projects"
+  - name: Home
     items:
-      - name: "entrainment"
-        href: "https://github.com/paulkiernan/entrainment"
-        description: "Audio-reactive generative murmuration (4096 boids)"
-        icon: "🐦"
-        external: true
-      - name: "paulynomial-index"
-        href: "https://paulynomial.com"
-        description: "Personal index / hyperbolic tangents"
-        icon: "🌐"
-        external: true
-      - name: "bubble-chamber"
-        href: "https://github.com/paulkiernan/bubble-chamber"
-        description: "Particle physics visualization"
-        icon: "⚛️"
-        external: true
-      - name: "tidewood-booking"
-        href: "https://github.com/paulkiernan/tidewood-booking"
-        description: "Booking app"
-        icon: "📅"
-        external: true
-      - name: "wedding"
-        href: "https://github.com/paulkiernan/wedding"
-        description: "Wedding site (gated content + drop-in photos)"
-        icon: "💍"
-        external: true
-      - name: "resume"
-        href: "https://paulkiernan.github.io/resume/pdf/latest.pdf"
-        description: "Latest resume PDF"
-        icon: "📄"
-        external: true
-      - name: "voron / VoronBFI"
-        href: "https://github.com/paulkiernan/voron"
-        description: "3D printer build configs"
-        icon: "🖨️"
-        external: true
-      - name: "homelab"
-        href: "https://github.com/paulkiernan/homelab"
-        description: "k8s GitOps cluster"
-        icon: "🧰"
-        external: true
-
-  # --- Ported from the previous gethomepage dashboard (nothing lost) ---
-  - name: "Infrastructure"
-    items:
-      - name: "ArgoCD"
-        href: "https://argocd.border-enigmatic.ts.net"
-        description: "GitOps continuous delivery"
-        icon: "🔁"
-        external: false
-      - name: "Traefik"
-        href: "https://traefik.border-enigmatic.ts.net"
-        description: "Reverse proxy and ingress"
-        icon: "🚦"
-        external: false
-      - name: "AdGuard Home"
-        href: "https://adguard.border-enigmatic.ts.net"
-        description: "Network-wide ad blocking"
-        icon: "🛡️"
-        external: false
-
-  - name: "Media & Personal"
-    items:
-      - name: "Immich"
-        href: "https://immich.border-enigmatic.ts.net"
-        description: "Photo and video backup"
+      - name: Immich
+        href: https://immich.border-enigmatic.ts.net
+        description: Photos and videos
         icon: "📸"
+        tags: [photos, backup, albums]
         external: false
-      - name: "Shelfmark"
-        href: "https://shelfmark.border-enigmatic.ts.net"
-        description: "Find ebooks for Grimmory"
-        icon: "🔎"
-        external: false
-      - name: "Grimmory"
-        href: "https://books.paulynomial.com"
-        description: "Digital book library"
+        private: true
+        pinned: true
+
+  - name: Media
+    items:
+      - name: Grimmory
+        href: https://books.paulynomial.com
+        description: Read and organize ebooks
         icon: "📚"
-        external: true
-      - name: "Gibson WebGL"
-        href: "https://gibson.border-enigmatic.ts.net"
-        description: "3D visualization"
+        tags: [library, books, booklore]
+        private: true
+      - name: Shelfmark
+        href: https://shelfmark.border-enigmatic.ts.net
+        description: Find ebooks for Grimmory
+        icon: "🔎"
+        tags: [books, search]
+        external: false
+        private: true
+
+  - name: Infrastructure
+    items:
+      - name: Argo CD
+        href: https://argocd.border-enigmatic.ts.net
+        description: App deployments
+        icon: "🔁"
+        tags: [argocd, gitops, sync, kubernetes, k8s]
+        external: false
+        private: true
+        pinned: true
+      - name: Traefik
+        href: https://traefik.border-enigmatic.ts.net
+        description: Reverse proxy and ingress
+        icon: "🚦"
+        tags: [network, routing]
+        external: false
+        private: true
+      - name: AdGuard Home
+        href: https://adguard.border-enigmatic.ts.net
+        description: DNS and ad blocking
+        icon: "🛡️"
+        tags: [network, filters]
+        external: false
+        private: true
+
+  - name: On the water
+    items:
+      - name: Linda Mar cam
+        href: https://www.surfline.com/surf-report/linda-mar/5842041f4e65fad6a7708976
+        description: Surfline cameras and report for Pacifica
+        icon: "📹"
+        tags: [surf, webcam, waves, "spot:linda mar"]
+      - name: Fishing rules
+        href: https://wildlife.ca.gov/Fishing/Ocean/Regulations/Fishing-Map/San-Francisco
+        description: Seasons and limits from Point Arena to Pigeon Point
+        icon: "🎣"
+        tags: [fishing, cdfw, regulations, seasons, ocean beach, timber cove]
+      - name: Marine forecast
+        href: https://www.weather.gov/marine/mtrmz
+        description: Weather and warnings by coastal zone
+        icon: "🌬️"
+        tags: [surf, fishing, nws, wind, alerts]
+      - name: Water quality
+        href: https://smchealth.org/beach-and-creek-updates/
+        description: San Mateo County beach advisories
+        icon: "💧"
+        tags: [surf, beach, "spot:linda mar", "spot:half moon bay", closures]
+      - name: Buoy reports
+        href: https://www.weather.gov/eka/buoymonitor
+        description: West Coast swell and wind observations
+        icon: "🛟"
+        tags: [surf, fishing, noaa, ndbc, waves]
+      - name: Pillar Point tides
+        href: https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=9414131
+        description: Tide predictions for Pillar Point Harbor
+        icon: "🌊"
+        tags: [surf, noaa, "spot:linda mar", "spot:half moon bay", pacifica, tide chart]
+
+  - name: Projects
+    items:
+      - name: Homelab
+        href: https://github.com/paulkiernan/homelab
+        description: Kubernetes and GitOps configuration
+        icon: "🧰"
+        tags: [github, k8s, infrastructure]
+      - name: Entrainment
+        href: https://github.com/paulkiernan/entrainment
+        description: An audio-reactive flock of 4,096 birds
+        icon: "🐦"
+        tags: [github, visualization, boids]
+      - name: Bubble Chamber
+        href: https://github.com/paulkiernan/bubble-chamber
+        description: Particle physics visualization
+        icon: "⚛️"
+        tags: [github, bubble-chamber]
+      - name: Gibson WebGL
+        href: https://gibson.border-enigmatic.ts.net
+        description: 3D visualization
         icon: "🧊"
         external: false
-
-  - name: "Websites"
-    items:
-      - name: "Taqueria Bonjour"
-        href: "https://bonjourinc.com"
-        description: "Restaurant website"
-        icon: "🌮"
-        external: true
-      - name: "Disconnect"
-        href: "https://disconnect.paulynomial.com"
-        description: "Event website"
+        private: true
+      - name: Tidewood Booking
+        href: https://github.com/paulkiernan/tidewood-booking
+        description: Booking app source code
         icon: "📅"
-        external: true
+        tags: [github, tidewood-booking]
+        private: true
+      - name: Wedding
+        href: https://github.com/paulkiernan/wedding
+        description: Wedding website source code
+        icon: "💍"
+        tags: [github, photos]
+        private: true
+      - name: Voron
+        href: https://github.com/paulkiernan/voron
+        description: 3D printer build configurations
+        icon: "🖨️"
+        tags: [github, voronbfi, printing]
+      - name: Résumé
+        href: https://paulkiernan.github.io/resume/pdf/latest.pdf
+        description: Latest PDF
+        icon: "📄"
+        tags: [resume, cv]
+
+  - name: Websites
+    items:
+      - name: Paulynomial
+        href: https://paulynomial.com
+        description: Personal index
+        icon: "🌐"
+        tags: [paulynomial-index, portfolio]
+      - name: Kilnbound
+        href: https://kilnbound.com
+        description: Pottery journal for iPhone
+        icon: "🏺"
+        tags: [ceramics, clay, ios]
+      - name: Taqueria Bonjour
+        href: https://bonjourinc.com
+        description: Restaurant website
+        icon: "🌮"
+      - name: Disconnect
+        href: https://disconnect.paulynomial.com
+        description: Event website
+        icon: "📅"
