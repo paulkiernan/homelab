@@ -366,10 +366,11 @@ spec:
             # [unified_alerting.screenshots] — it would be emitted as a Go map
             # and ignored.
             unified_alerting.screenshots:
-              # Keep an image failure inside the 30s notification group wait.
-              # Retain the text and investigation links even when capture fails.
+              # This deadline includes queueing, Chromium startup, Grafana
+              # navigation, queries and PNG encoding. The 30s group_wait
+              # starts after capture. Keep a bounded text-only fallback.
               capture: true
-              capture_timeout: 12s
+              capture_timeout: 24s
               # One at a time. Each screenshot is a headless Chromium page load
               # and the renderer is sized for one; the docs also require this to
               # stay at or below rendering's concurrent_render_request_limit
@@ -566,11 +567,15 @@ spec:
               # "Failed to adjust OOM score of renderer ... Permission denied".
               BROWSER_FLAGS: --no-sandbox,--disable-gpu,--disable-dev-shm-usage,--disable-setuid-sandbox,--no-zygote
               BROWSER_FORCE_POLLING_MODE: "true"
-              BROWSER_READINESS_PRIOR_WAIT: 3s
-              BROWSER_READINESS_TIMEOUT: 8s
-              BROWSER_READINESS_NETWORK_IDLE_TIMEOUT: 2s
+              # Start polling earlier. A fast query can finish before
+              # polling starts, so bound the wait for the first query.
+              # Allow slower panels time to finish their network requests.
+              BROWSER_READINESS_PRIOR_WAIT: 1s
+              BROWSER_READINESS_TIMEOUT: 12s
+              BROWSER_READINESS_NETWORK_IDLE_TIMEOUT: 6s
               BROWSER_READINESS_DOM_HASHCODE_TIMEOUT: 2s
-              BROWSER_READINESS_GIVE_UP_ON_ALL_QUERIES: 5s
+              BROWSER_READINESS_GIVE_UP_ON_FIRST_QUERY: 3s
+              BROWSER_READINESS_GIVE_UP_ON_ALL_QUERIES: 9s
             # A headless Chromium per render. One render at a time is enough for
             # alert notifications (max_concurrent_screenshots is 1 to match) and
             # keeps the ceiling well under what the arm64 workers have spare.
