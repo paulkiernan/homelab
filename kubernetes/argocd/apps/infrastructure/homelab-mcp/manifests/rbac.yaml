@@ -45,7 +45,7 @@ metadata:
 rules:
   - apiGroups: ["argoproj.io"]
     resources: ["applications"]
-    resourceNames: ["disconnect"]
+    resourceNames: ["disconnect", "gibson", "paulynomial-index"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -53,6 +53,56 @@ kind: RoleBinding
 metadata:
   name: homelab-mcp
   namespace: argocd
+subjects:
+  - kind: ServiceAccount
+    name: diagnostics
+    namespace: homelab-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: homelab-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: homelab-mcp
+  namespace: gibson
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["gibson-webgl"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp
+  namespace: gibson
+subjects:
+  - kind: ServiceAccount
+    name: diagnostics
+    namespace: homelab-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: homelab-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: homelab-mcp
+  namespace: paulynomial-index
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["paulynomial-index"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp
+  namespace: paulynomial-index
 subjects:
   - kind: ServiceAccount
     name: diagnostics

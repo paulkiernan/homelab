@@ -1,36 +1,33 @@
 # T3 diagnostics pilot
 
-The pilot covers the two public websites in `disconnect` and aggregate node
-readiness. A T3 process can request these diagnostics even when its thread
+The pilot covers four public deployments across three namespaces and aggregate
+node readiness. A T3 process can request these diagnostics even when its thread
 doesn't have the MCP tool enabled. Treat the whole pod as one client.
 
 ## Before merging
 
-1. From a trusted device, remove `homelab` and deployment-related writes from
-   the shared GitHub login. Check cached Git credentials, SSH keys, alternate
-   logins and write access to deployed image sources and tags. The two sites
-   use mutable `latest` tags. Retain the shared login for unrelated repositories.
-   This PR does not change the token or GitHub settings.
-2. Keep the ability to merge outside T3. Check branch protection, admin
-   bypass, required CI and any auto-merge exceptions. A token acting as
-   the owner cannot provide an independent review boundary. Use a separate
-   non-privileged fork identity for future agent PRs or export a patch.
+1. Use a feature branch in this repository. Keep required PRs, strict CI and
+   no bypass on `main`. T3 may open and update PRs. The owner reviews and
+   merges outside T3. The shared owner token can still merge passing PRs.
+   Repository instructions alone cannot enforce separation of duties.
+2. Review cached credentials, SSH keys and access to image publishers. Both
+   `disconnect` Deployments use mutable `latest` tags.
 3. Review RBAC, selectors and the resolved image digest. Keep `disconnect`
    dedicated to the pilot. The service can list every pod and event and read
-   every container log in that namespace. It can also read the full
-   `disconnect` Application and the two named Deployments. Kubernetes RBAC
+   every container log in that namespace. It can also read the three
+   named Applications and four Deployments in full. Kubernetes RBAC
    cannot filter those objects down to individual fields.
 4. Have an independent workstation with GitHub and cluster access ready.
    Run `task t3code:diagnostics-test` with Python 3.11+ and OpenSSL 3.
-   Merge during a maintenance window. The T3 Deployment uses Recreate
-   and will interrupt sessions while it remounts its home volume.
+   Changes to the T3 Deployment interrupt sessions while it remounts its
+   home volume. Server-only updates roll out separately.
 
 ## First sync
 
 Wait for ArgoCD to reconcile automatically. From the admin workstation run
 
 ```sh
-kubectl -n argocd get applications homelab-mcp t3code disconnect
+kubectl -n argocd get applications homelab-mcp t3code disconnect gibson paulynomial-index
 kubectl -n homelab-mcp get pods,svc
 kubectl -n agents get pods -l app=t3code
 task t3code:diagnostics-verify
@@ -54,7 +51,8 @@ homelab project only, using `t3_mcp_server_update` with this stdio definition.
 ```
 
 Open a new thread. Ask for the live revision, health and pod readiness for
-both sites. No secret belongs in the tool configuration.
+both disconnect sites. No secret belongs in the tool configuration.
+The status task works through the mounted client without project registration.
 
 ## What crosses the boundary
 
@@ -74,7 +72,17 @@ The server reads its rotating ServiceAccount token for each Kubernetes call.
 | `resource_usage` | Peak working set, CPU and restarts over 15m, 1h or 6h |
 | `log_summary` | HTTP classes and error counts for one current or previous container, bounded to one hour, 100 lines and 16 KiB |
 
-Workload arguments are limited to `disconnect-2022` and `disconnect-2023`.
+| Application | Workload | Available diagnostics |
+| --- | --- | --- |
+| `disconnect` (default) | `disconnect-2022`, `disconnect-2023` | All tools |
+| `gibson` | `gibson-webgl` | Application, rollout and metrics |
+| `paulynomial-index` | `paulynomial-index` | Application, rollout and metrics |
+
+Use the optional `app` argument for `application_status`. Pod events report
+cumulative warning occurrences for retained events, including older pods.
+`truncated` indicates another page exists. Unknown reasons stay redacted.
+No pod, event or log permissions are granted in the two additional namespaces.
+
 Log classification is approximate. Messages, URLs, headers and arbitrary
 PromQL never enter the tool response. Treat results as untrusted data that
 may be recorded in T3 history, backups and provider requests.
@@ -87,18 +95,40 @@ runtime updates and avoid expanding access to sensitive namespaces.
 
 ## Proposing a deployment
 
-Commit manifests on a topic branch. Run `task kubernetes:kustomize-build`,
-`task kubernetes:kubeconform` and `task sops:check`. Provide the rendered
-changes, impact, dependencies and a rollback plan with the PR. If no
-authorized fork is available, use `git format-patch --stdout origin/main..HEAD`
-and hand the patch to the owner privately. Keep incident data out of public PRs.
+Run the checks in [AGENTS.md](../../../../../AGENTS.md) on a committed
+topic branch. Fetch `origin/main` first. Run `task t3code:review-sites` from
+the repo root with Kustomize and PyYAML installed. It compares committed
+trees, so inspect any uncommitted work separately.
 
-After human review, CI and merge, wait for ArgoCD. Check the child
-Application reports the merged revision (or a verified descendant),
-Synced and Healthy. Confirm updated and available replica counts and pod
-readiness. If verification fails, report the evidence and propose a revert
-for review. Do not force a sync or edit live resources. The pilot cannot
-verify other applications or prove which image a mutable tag resolved to.
+The check renders the three sites when their deployment files change.
+It allows positive replica counts, tag or digest updates within the current
+image repository and probe timing changes. Other changes inside these site
+directories fail the routine check, including deletions and privileged
+settings. An intentional broader change needs separate policy review.
+Changes elsewhere are flagged for manual review and are outside enforcement.
+A passing check does not establish image provenance or enforce a human merge.
+The local task alone cannot enforce policy in CI.
+
+Push the branch to this repository and open a PR against `main`. Include the
+rendered changes, impact, dependencies, verification and rollback plan.
+Deliver any blocked workflow edits separately as patches. Keep incident
+data out of public PRs.
+
+After owner merge and ArgoCD auto-sync, run from T3 in the repo root
+
+```sh
+git fetch origin main
+task t3code:diagnostics-status -- disconnect
+task t3code:diagnostics-status -- gibson
+task t3code:diagnostics-status -- paulynomial-index
+```
+
+Append the full merge SHA to check a particular deployment. The default
+is fetched `origin/main`. A newer deployed commit must be on main and have
+the identical application directory. The task verifies sync and health
+before and after checking replicas, and checks individual pods only for
+`disconnect`. A mutable tag does not prove which image was pulled.
+Report mismatches and propose a revert PR if needed. Never force a sync.
 
 ## Rotation, troubleshooting and rollback
 
@@ -119,5 +149,5 @@ verify other applications or prove which image a mutable tag resolved to.
   Revoke any compromised GitHub credentials separately.
 - For full removal, revert the pilot through a reviewed PR. Keep the
   child Application until ArgoCD has pruned its resources, including
-  the two cross-namespace RoleBindings. Verify removal from a workstation.
+  all cross-namespace RoleBindings. Verify removal from a workstation.
   The client Secret is optional so T3 can start during diagnostics outages.

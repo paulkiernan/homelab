@@ -1,4 +1,4 @@
-"""Read-only MCP tools for disconnect. One bounded JSON-RPC request per mTLS connection."""
+"""Read-only MCP tools for approved public sites. One bounded JSON-RPC request per mTLS connection."""
 
 import collections
 import json
@@ -14,8 +14,11 @@ from urllib.parse import urlencode
 TLS = Path("/run/tls")
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 CORE = "/api/v1/namespaces/disconnect"
-APPS = "/apis/apps/v1/namespaces/disconnect"
-WORKLOADS = ("disconnect-2022", "disconnect-2023")
+# Site name is both the ArgoCD Application and the namespace.
+SITES = {"disconnect": ("disconnect-2022", "disconnect-2023"),
+         "gibson": ("gibson-webgl",), "paulynomial-index": ("paulynomial-index",)}
+NAMESPACE = {workload: site for site, workloads in SITES.items() for workload in workloads}
+POD_ACCESS = SITES["disconnect"]
 WINDOWS = ("15m", "1h", "6h")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BODY = 512 * 1024
@@ -61,7 +64,7 @@ def cluster_health():
 
 
 def resource_usage(workload, window):
-    labels = 'namespace="disconnect",container="' + workload + '",pod=~"' + workload + '-.+"'
+    labels = f'namespace="{NAMESPACE[workload]}",container="{workload}",pod=~"{workload}-.+"'
     return {
         "window": window,
         "peak_working_set_bytes_per_container": scalar(
@@ -75,11 +78,13 @@ def known(value, allowed):
     return value if value in allowed else "Unknown"
 
 
-def application_status():
-    status = kube("/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/disconnect")["status"]
+def application_status(app="disconnect"):
+    if app not in SITES:
+        raise ValueError("unapproved site")
+    status = kube(f"/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/{app}")["status"]
     sync = status.get("sync", {})
     revision = sync.get("revision", "")
-    return {"app": "disconnect",
+    return {"app": app,
             "revision": revision if re.fullmatch("[0-9a-f]{40}", revision) else None,
             "sync": known(sync.get("status"), ("Synced", "OutOfSync")),
             "health": known(status.get("health", {}).get("status"),
@@ -87,7 +92,7 @@ def application_status():
 
 
 def rollout_status(workload):
-    obj = kube(f"{APPS}/deployments/{workload}")
+    obj = kube(f"/apis/apps/v1/namespaces/{NAMESPACE[workload]}/deployments/{workload}")
     status = obj.get("status", {})
     desired = obj["spec"].get("replicas", 1)
     counts = {k: status.get(k, 0) for k in ("replicas", "availableReplicas", "updatedReplicas", "readyReplicas")}
@@ -103,7 +108,9 @@ def pods(workload):
 
 REASONS = ("CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "ContainerCreating", "OOMKilled",
            "Completed", "Error", "CreateContainerConfigError", "CreateContainerError", "Pending",
-           "FailedMount", "FailedScheduling", "BackOff", "Failed", "Unhealthy", "Killing", "FailedAttachVolume")
+           "FailedMount", "FailedScheduling", "BackOff", "Failed", "Unhealthy", "Killing", "FailedAttachVolume",
+           "FailedToRetrieveImagePullSecret", "FailedCreatePodSandBox", "FailedKillPod",
+           "Evicted", "FailedSync", "NodeNotReady", "FailedPostStartHook", "FailedPreStopHook")
 
 
 def pod_status(workload):
@@ -122,13 +129,14 @@ def pod_status(workload):
 
 
 def pod_events(workload):
-    items = kube(f"{CORE}/events", fieldSelector="involvedObject.kind=Pod,type=Warning", limit=100)["items"]
+    events = kube(f"{CORE}/events", fieldSelector="involvedObject.kind=Pod,type=Warning", limit=100)
+    items = events["items"]
     counts = collections.Counter()
     for event in items:
         name = event["involvedObject"].get("name", "")
         if name.startswith(workload + "-"):
             counts[known(event.get("reason"), REASONS)] += event.get("count") or 1
-    return dict(counts)
+    return {"occurrences": dict(counts), "truncated": bool(events.get("metadata", {}).get("continue"))}
 
 
 def log_summary(workload, pod, previous=False):
@@ -151,32 +159,43 @@ def log_summary(workload, pod, previous=False):
 
 TOOLS = {
     "cluster_health": (cluster_health, "Ready and total node counts from Prometheus.", ()),
-    "application_status": (application_status, "ArgoCD sync, health and Git revision for disconnect.", ()),
+    "application_status": (application_status, "ArgoCD sync, health and revision. Defaults to disconnect.", ("app",)),
     "rollout_status": (rollout_status, "Check observed generation and replica counts.", ("workload",)),
     "pod_status": (pod_status, "List pilot pods, readiness, restarts and termination reasons.", ("workload",)),
-    "pod_events": (pod_events, "Warning counts from up to 100 retained namespace pod events.", ("workload",)),
+    "pod_events": (pod_events, "Cumulative counts from up to 100 retained warning events, including previous pods.", ("workload",)),
     "resource_usage": (resource_usage, "Memory peak, CPU and restarts. Null means missing data.", ("workload", "window")),
     "log_summary": (log_summary, "HTTP classes and errors in up to 100 lines / 16 KiB from the last hour.",
                     ("workload", "pod", "previous")),
 }
-FIELDS = {"workload": {"type": "string", "enum": WORKLOADS},
+FIELDS = {"app": {"type": "string", "enum": tuple(SITES), "default": "disconnect"},
           "window": {"type": "string", "enum": WINDOWS},
           "pod": {"type": "string", "maxLength": 63},
           "previous": {"type": "boolean", "default": False}}
+OPTIONAL = {"previous", "app"}
+
+
+def workloads_for(name):
+    return tuple(NAMESPACE) if name in ("rollout_status", "resource_usage") else POD_ACCESS
+
+
+def schema(name, field):
+    if field == "workload":
+        return {"type": "string", "enum": workloads_for(name)}
+    return FIELDS[field]
 
 
 def listing():
     return [{"name": name, "description": description, "annotations": {"readOnlyHint": True},
-             "inputSchema": {"type": "object", "properties": {k: FIELDS[k] for k in fields},
-                             "required": [k for k in fields if k != "previous"], "additionalProperties": False}}
+             "inputSchema": {"type": "object", "properties": {k: schema(name, k) for k in fields},
+                             "required": [k for k in fields if k not in OPTIONAL], "additionalProperties": False}}
             for name, (_, description, fields) in TOOLS.items()]
 
 
 def call(name, args):
     func, _, fields = TOOLS[name]
-    if not isinstance(args, dict) or set(args) - set(fields) or set(fields) - {"previous"} - args.keys():
+    if not isinstance(args, dict) or set(args) - set(fields) or set(fields) - OPTIONAL - args.keys():
         raise ValueError
-    if "workload" in fields and args["workload"] not in WORKLOADS:
+    if "workload" in fields and args["workload"] not in workloads_for(name):
         raise ValueError
     if "window" in fields and args["window"] not in WINDOWS:
         raise ValueError
