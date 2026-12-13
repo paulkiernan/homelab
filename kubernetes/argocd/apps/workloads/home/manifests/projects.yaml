@@ -77,7 +77,12 @@ groups:
         description: "Photo and video backup"
         icon: "📸"
         external: false
-      - name: "BookLore"
+      - name: "Shelfmark"
+        href: "https://shelfmark.border-enigmatic.ts.net"
+        description: "Find ebooks for Grimmory"
+        icon: "🔎"
+        external: false
+      - name: "Grimmory"
         href: "https://books.paulynomial.com"
         description: "Digital book library"
         icon: "📚"

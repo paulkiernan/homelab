@@ -124,7 +124,69 @@ spec:
               port: http
             periodSeconds: 5
             timeoutSeconds: 5
+        # Shelfmark publishes finished copies by rename in /volume1/media/shelfmark.
+        # NFS does not deliver inotify events across nodes. Publish locally in
+        # Grimmory's watched root so new books appear without a periodic rescan.
+        - name: shelfmark-bookdrop
+          image: python:3.15.3-alpine3.24
+          command: [python3, -I, -u, -c]
+          args:
+            - |
+              import os, shutil, tempfile, time
+              from pathlib import Path
+
+              formats = {".epub", ".pdf", ".mobi", ".azw3", ".azw", ".fb2", ".cbz", ".cbr", ".cb7"}
+              inbox = Path("/incoming")
+              bookdrop = Path("/bookdrop")
+
+              def deliver(src):
+                  dest = bookdrop / src.name
+                  if dest.exists():
+                      return  # Keep a second copy queued until the first is reviewed.
+                  with src.open("rb") as source, tempfile.NamedTemporaryFile(dir=bookdrop) as tmp:
+                      shutil.copyfileobj(source, tmp)
+                      tmp.flush()
+                      os.fsync(tmp.fileno())
+                      # Only the completed copy gets a book extension. An exclusive
+                      # link within BookDrop prevents overwrites during a rollout.
+                      os.link(tmp.name, dest)
+                  src.unlink()
+                  print("Delivered a book to BookDrop")
+
+              while True:
+                  for src in inbox.rglob("*"):
+                      if src.suffix.lower() not in formats or src.is_symlink() or not src.is_file():
+                          continue
+                      try:
+                          deliver(src)
+                      except OSError as exc:
+                          print("BookDrop delivery failed, will retry:", exc)
+                  time.sleep(15)
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: shelfmark
+              mountPath: /incoming
+              subPath: shelfmark
+            - name: bookdrop
+              mountPath: /bookdrop
       volumes:
+        - name: shelfmark
+          nfs:
+            server: 192.168.1.2
+            path: /volume1/media
         - name: data
           persistentVolumeClaim:
             claimName: booklore-data

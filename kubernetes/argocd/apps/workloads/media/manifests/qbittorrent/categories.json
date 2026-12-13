@@ -1,4 +1,5 @@
 {
+  "books": "/media/torrents/books",
   "movies": "/media/torrents/movies",
   "tv": "/media/torrents/tv"
 }

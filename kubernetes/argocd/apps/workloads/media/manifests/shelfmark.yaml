@@ -1,0 +1,229 @@
+---
+# Shelfmark shares the media stack's indexers, download client and admin login.
+# Its SQLite databases need local filesystem semantics. The NAS holds both the
+# iSCSI config volume and the separate NFS queue drained by Grimmory.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shelfmark-config
+  namespace: media
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: synology-iscsi
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shelfmark
+  namespace: media
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: shelfmark
+  template:
+    metadata:
+      labels:
+        app: shelfmark
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker-05
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Builtin auth needs a local admin before the first login. Use the
+        # pinned app's user API and keep the cleartext login out of the server.
+        - name: seed-admin
+          image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
+          command: [python, -c]
+          args:
+            - |
+              import os
+              from werkzeug.security import check_password_hash, generate_password_hash
+              from shelfmark.core.user_db import UserDB, get_users_db_path, sync_builtin_admin_user
+
+              username = os.environ["ARR_UI_USERNAME"].strip()
+              password = os.environ["ARR_UI_PASSWORD"]
+              if not username or not password:
+                  raise SystemExit("Missing arr-ui-login credentials")
+              db = UserDB(get_users_db_path())
+              db.initialize()
+              user = db.get_user(username=username)
+              digest = (user or {}).get("password_hash") or ""
+              if not check_password_hash(digest, password):
+                  digest = generate_password_hash(password)
+              sync_builtin_admin_user(username, digest)
+          envFrom:
+            - secretRef:
+                name: arr-ui-login
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      containers:
+        - name: shelfmark
+          image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8084
+          env:
+            - name: TZ
+              value: America/Los_Angeles
+            - name: AUTH_METHOD
+              value: builtin
+            - name: SESSION_COOKIE_SECURE
+              value: "true"
+            - name: ONBOARDING
+              value: "false"
+            - name: CALIBRE_WEB_URL
+              value: https://books.paulynomial.com/bookdrop
+            - name: OPENLIBRARY_ENABLED
+              value: "true"
+            - name: METADATA_PROVIDER
+              value: openlibrary
+            - name: SEARCH_MODE
+              value: universal
+            - name: SHOW_COMBINED_SELECTOR
+              value: "false"
+            - name: DIRECT_DOWNLOAD_ENABLED
+              value: "false"
+            - name: DEFAULT_RELEASE_SOURCE
+              value: prowlarr
+            - name: PROWLARR_ENABLED
+              value: "true"
+            - name: PROWLARR_URL
+              value: http://prowlarr:9696
+            - name: PROWLARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: prowlarr
+                  key: PROWLARR__AUTH__APIKEY
+            - name: PROWLARR_USE_SEED_PREFERENCES
+              value: "true"
+            - name: PROWLARR_TORRENT_CLIENT
+              value: qbittorrent
+            - name: PROWLARR_TORRENT_ACTION
+              value: keep
+            - name: QBITTORRENT_URL
+              value: http://qbittorrent:8080
+            - name: QBITTORRENT_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: qbittorrent
+                  key: WEBUI_USERNAME
+            - name: QBITTORRENT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qbittorrent
+                  key: WEBUI_PASSWORD
+            - name: QBITTORRENT_CATEGORY
+              value: books
+            - name: HARDLINK_TORRENTS
+              value: "false"
+            - name: SUPPORTED_FORMATS
+              value: epub,pdf,mobi,azw3,azw,fb2,cbz,cbr,cb7
+            - name: BOOKS_OUTPUT_MODE
+              value: folder
+            - name: INGEST_DIR
+              value: /books
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: media
+              mountPath: /media/torrents/books
+              subPath: torrents/books
+              readOnly: true
+            - name: media
+              mountPath: /books
+              subPath: shelfmark
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: shelfmark-config
+        - name: media
+          persistentVolumeClaim:
+            claimName: media-share
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shelfmark
+  namespace: media
+spec:
+  selector:
+    app: shelfmark
+  ports:
+    - name: http
+      port: 8084
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shelfmark-tailscale
+  namespace: media
+  annotations:
+    tailscale.com/hostname: shelfmark
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: shelfmark
+      port:
+        number: 8084
+  tls:
+    - hosts:
+        - shelfmark
