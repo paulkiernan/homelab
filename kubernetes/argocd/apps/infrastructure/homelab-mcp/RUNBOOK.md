@@ -108,7 +108,9 @@ directories fail the routine check, including deletions and privileged
 settings. An intentional broader change needs separate policy review.
 Changes elsewhere are flagged for manual review and are outside enforcement.
 A passing check does not establish image provenance or enforce a human merge.
-The local task alone cannot enforce policy in CI.
+The Kubernetes CI job runs the policy from the PR base against the proposed
+merge. Review changes to the workflow itself separately because a PR can
+change how the check runs.
 
 Push the branch to this repository and open a PR against `main`. Include the
 rendered changes, impact, dependencies, verification and rollback plan.
