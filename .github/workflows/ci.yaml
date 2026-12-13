@@ -39,6 +39,7 @@ jobs:
               - "kubernetes/**"
               - "scripts/kubeconform.sh"
               - "scripts/kustomize-build.sh"
+              - ".github/workflows/ci.yaml"
             markdown:
               - "**/*.md"
               - ".github/lint/.markdownlint.yaml"
