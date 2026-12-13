@@ -378,12 +378,13 @@
 
     // T3 Code
     {
-      // images/t3code/Dockerfile: the base image and the `# renovate:` pins,
+      // T3 Code base image, annotated release pins and Python wheels,
       // in one PR a week. The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>
       // and the image workflow refuses to overwrite a published tag, so each
       // of these PRs needs a hand edit before it can merge.
       matchFileNames: [
         'images/t3code/Dockerfile',
+        'images/t3code/requirements.txt',
       ],
       groupName: 't3code image',
       schedule: [
@@ -391,7 +392,7 @@
       ],
       automerge: false,
       prBodyNotes: [
-        '⚠️ Before merging, bump `IMAGE_REVISION` in this PR, or reset it to 1 if `T3CODE_VERSION` moved. A new T3 version also pins a new `CHROME_VERSION` and `CHROME_SHA256`: see the comment above them. After the image is published, put its tag in `kubernetes/argocd/apps/workloads/t3code/manifests/deployment.yaml` and `db-backup.yaml`, as in the RUNBOOK\'s "Upgrading".',
+        '⚠️ Before merging, bump `IMAGE_REVISION` in this PR, or reset it to 1 if `T3CODE_VERSION` moved. A new T3 version also pins a new `CHROME_VERSION` and `CHROME_SHA256`: see the comment above them. Verify updated release hashes in `install-validation.sh` and Python wheel hashes in `requirements.txt`. After the image is published, put its tag in `kubernetes/argocd/apps/workloads/t3code/manifests/deployment.yaml` and `db-backup.yaml`, as in the RUNBOOK\'s "Upgrading".',
       ],
     },
     {
