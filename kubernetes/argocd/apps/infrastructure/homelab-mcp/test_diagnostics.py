@@ -160,9 +160,19 @@ class Diagnostics(unittest.TestCase):
                     with patch.object(client, "HOST", "invalid.example"), self.assertRaises(ssl.SSLError):
                         exchange("ping")
                     ctx = ssl.create_default_context(cafile=root / "ca.crt")
-                    with original(service.server_address, 3) as sock, self.assertRaises(ssl.SSLError):
-                        with ctx.wrap_socket(sock, server_hostname=rotate.HOST) as peer:
-                            peer.sendall(b"{}\n")
-                            peer.recv(1024)
+                    # TLS 1.3 clients can observe the server's rejection as
+                    # an alert, a TCP reset or EOF. No RPC may be dispatched.
+                    with patch.object(server, "rpc", wraps=server.rpc) as dispatch:
+                        with original(service.server_address, 3) as sock:
+                            try:
+                                with ctx.wrap_socket(sock, server_hostname=rotate.HOST) as peer:
+                                    peer.sendall((json.dumps(request("ping")) + "\n").encode())
+                                    self.assertEqual(peer.recv(1024), b"")
+                            except (ssl.SSLError, ConnectionResetError, BrokenPipeError):
+                                pass
+                        # The server handles requests serially. Only the
+                        # authenticated follow-up should reach the dispatcher.
+                        self.assertEqual(exchange("ping")["result"], {})
+                        dispatch.assert_called_once_with(request("ping"))
             finally:
                 service.shutdown()
