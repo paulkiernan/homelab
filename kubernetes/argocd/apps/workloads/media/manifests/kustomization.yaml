@@ -4,7 +4,7 @@
 #   qBittorrent  downloads (Radarr/Sonarr send releases; you can also add one by hand)
 #   Radarr/Sonarr  copy finished downloads into the library under clean names
 #   Prowlarr     private-tracker indexers, synced into Radarr/Sonarr
-#   Shelfmark    searches for ebooks and queues finished copies for Grimmory
+#   Shelfmark    searches for ebooks and publishes copies to Grimmory's BookDrop
 #   Jellyfin     serves the library to Swiftfin on the Apple TV
 #   Trailarr     saves a trailer next to each movie/show (Jellyfin local trailers)
 #   arr-config   keeps the arrs' settings in git (applied through their APIs)
@@ -13,7 +13,7 @@
 # library; media-share.yaml explains why it's still one share):
 #   /volume1/media/movies, /volume1/media/tv   the library (Radarr/Sonarr/Jellyfin)
 #   /volume1/media/torrents/{movies,tv,books}  qBittorrent downloads, by category
-#   /volume1/media/shelfmark                   completed ebooks awaiting BookDrop
+#   /volume1/media/shelfmark                   shared BookDrop inbox
 # Download paths match across pods. Shelfmark mounts only the books category
 # read-only and the handoff directory at /books.
 #

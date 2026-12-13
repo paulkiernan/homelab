@@ -1,7 +1,7 @@
 ---
 # Shelfmark shares the media stack's indexers, download client and admin login.
 # Its SQLite databases need local filesystem semantics. The NAS holds both the
-# iSCSI config volume and the separate NFS queue drained by Grimmory.
+# iSCSI config volume and Grimmory's shared NFS inbox.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

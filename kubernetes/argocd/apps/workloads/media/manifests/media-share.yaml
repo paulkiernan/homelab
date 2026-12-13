@@ -3,7 +3,7 @@
 #   /media/movies                     the movie library (Radarr, Jellyfin)
 #   /media/tv                         the TV library (Sonarr, Jellyfin)
 #   /media/torrents/{movies,tv,books} qBittorrent downloads, by category
-#   /media/shelfmark                  Shelfmark's /books, Grimmory's /incoming
+#   /media/shelfmark                  Shelfmark's /books, Grimmory's /bookdrop/shared
 # Download paths are identical across pods, so nothing needs mapping.
 #
 # Radarr/Sonarr COPY a finished download into the library (hardlinks off, by

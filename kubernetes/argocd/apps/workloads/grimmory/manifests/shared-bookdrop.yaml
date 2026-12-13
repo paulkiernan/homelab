@@ -1,0 +1,54 @@
+---
+# One NAS directory, two namespaces. In media, writers mount media-share
+# with subPath: shelfmark (kubelet creates the directory for Shelfmark).
+# In booklore, expose just that directory, including to future writers.
+# Only publish completed files, by renaming a temporary file in this directory.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: grimmory-shared-bookdrop
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  persistentVolumeReclaimPolicy: Retain
+  claimRef:
+    namespace: booklore
+    name: shared-bookdrop
+  mountOptions:
+    - nfsvers=4.1
+    - hard
+  nfs:
+    server: 192.168.1.2
+    path: /volume1/media/shelfmark
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: shared-bookdrop
+  namespace: booklore
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: grimmory-shared-bookdrop
+  resources:
+    requests:
+      storage: 10Gi
+---
+# Grimmory watches only the BookDrop root, and NFS events don't cross nodes.
+# Enable its recursive scan after Flyway creates the task (V122) and before
+# the scheduler starts. Only change the upstream disabled default.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grimmory-bookdrop-scan
+  namespace: booklore
+data:
+  afterMigrate.sql: |
+    UPDATE task_cron_configuration
+       SET enabled = TRUE, cron_expression = '0 */2 * * * *'
+     WHERE task_type = 'BOOKDROP_PERIODIC_SCANNING'
+       AND enabled = FALSE AND cron_expression = '0 */10 * * * *';
