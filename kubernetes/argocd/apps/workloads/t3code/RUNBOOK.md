@@ -173,13 +173,11 @@ encrypting.
 Create a **fine-grained** personal access token at GitHub → Settings →
 Developer settings:
 
-- **Repository access**: the repos agents should work on. Including this
-  repo lets an agent push straight to `main`, because a token acts as you
-  and admins skip `main`'s protection here; ArgoCD would then deploy
-  whatever it pushed. Leave `homelab` out to keep agents' cluster changes
-  going through your review. Also exclude repositories and registries that publish
-  deployed images, workflow or infrastructure changes. Audit cached logins and SSH
-  keys too. T3 can prepare a local commit or patch without upstream write access.
+- **Repository access**: include `homelab` for same-repository feature branches and PRs.
+  Keep admin bypass disabled and require a PR with up-to-date CI on `main`. Review
+  and merge outside T3. The shared owner identity can still merge a passing PR.
+  Enforcing independent review requires a separate identity and merge restrictions.
+  Audit other credentials and access to repositories and registries that publish deployed images.
 - **Permissions**: Contents, Pull requests and Issues read/write; Actions
   and Commit statuses read-only, so agents can read CI results; Metadata
   read (automatic). Leave **Workflows** at No access: workflows can read the

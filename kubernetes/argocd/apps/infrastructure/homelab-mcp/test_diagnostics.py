@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import rotate
+import status
 from manifests import server
 
 sys.path.insert(0, str(rotate.T3))
@@ -64,7 +65,49 @@ class Diagnostics(unittest.TestCase):
             self.assertEqual(server.application_status(), {"app": "disconnect", "sync": "Synced",
                                                              "health": "Healthy", "revision": "a" * 40})
             self.assertNotIn(SECRET, str(server.pod_status(APP)))
-            self.assertEqual(server.pod_events(APP), {"Unknown": 1, "Unhealthy": 4})
+            self.assertEqual(server.pod_events(APP), {"occurrences": {"Unknown": 1, "Unhealthy": 4},
+                                                      "truncated": False})
+
+    def test_site_permissions_match_schema(self):
+        with patch.object(server, "kube") as kube:
+            for tool in ("pod_status", "pod_events", "log_summary"):
+                args = {"workload": "gibson-webgl"}
+                if tool == "log_summary":
+                    args["pod"] = POD
+                self.assertNotIn("gibson-webgl", server.schema(tool, "workload")["enum"])
+                with self.assertRaises(ValueError):
+                    server.call(tool, args)
+            for app in ("t3code", "../agents", "immich"):
+                with self.assertRaises(ValueError):
+                    server.call("application_status", {"app": app})
+            kube.assert_not_called()
+            kube.return_value = {"metadata": {"generation": 1}, "spec": {}, "status": {}}
+            for app in ("gibson", "paulynomial-index"):
+                workload = server.SITES[app][0]
+                server.call("application_status", {"app": app})
+                kube.assert_called_with(f"/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/{app}")
+                server.call("rollout_status", {"workload": workload})
+                kube.assert_called_with(f"/apis/apps/v1/namespaces/{app}/deployments/{workload}")
+                with patch.object(server, "scalar", return_value=0) as query:
+                    server.call("resource_usage", {"workload": workload, "window": "1h"})
+                    for args in query.call_args_list:
+                        self.assertIn(f'namespace="{app}",container="{workload}"', args.args[0])
+
+    def test_revision_and_failed_rollout(self):
+        sha = "a" * 40
+        with self.assertRaises(ValueError):
+            status.check_revision("disconnect", "--help", sha, sha)
+        with patch.object(status, "check_revision", return_value="exact"), patch.object(status, "call") as call:
+            app = {"app": "gibson", "health": "Healthy", "sync": "Synced", "revision": sha}
+            rollout = {"desired": 1, "observed": True, "readyReplicas": 0, "availableReplicas": 0,
+                       "updatedReplicas": 1, "replicas": 1}
+            call.side_effect = [app, rollout]
+            with self.assertRaisesRegex(ValueError, "rollout incomplete"):
+                status.verify("gibson", sha, sha)
+            rollout.update(readyReplicas=1, availableReplicas=1)
+            call.side_effect = [app, rollout, {**app, "revision": "b" * 40}]
+            with self.assertRaisesRegex(ValueError, "changed"):
+                status.verify("gibson", sha, sha)
 
     def test_rollout_needs_current_generation_and_all_replicas(self):
         status = dict(observedGeneration=1, availableReplicas=1, updatedReplicas=1, readyReplicas=1, replicas=1)

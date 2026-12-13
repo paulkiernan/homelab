@@ -3,6 +3,8 @@
 import json
 import subprocess
 
+from manifests.server import SITES
+
 
 def check_access(namespace, verb, resource, expected, identity="homelab-mcp:diagnostics"):
     ns, account = identity.split(":")
@@ -27,6 +29,11 @@ def smoke():
         ("pod_events", {"workload": "disconnect-2022"}),
         ("resource_usage", {"workload": "disconnect-2022", "window": "1h"}),
     ]
+    for app, workloads in SITES.items():
+        if app != "disconnect":
+            calls.append(("application_status", {"app": app}))
+            calls.append(("rollout_status", {"workload": workloads[0]}))
+            calls.append(("resource_usage", {"workload": workloads[0], "window": "1h"}))
     requests = [json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call",
                             "params": {"name": name, "arguments": args}}) for i, (name, args) in enumerate(calls)]
     result = subprocess.run(["kubectl", "-n", "agents", "exec", "-i", "deploy/t3code", "--",
@@ -41,10 +48,20 @@ def smoke():
 
 
 if __name__ == "__main__":
-    for verb, resource in [("list", "pods"), ("list", "events"), ("get", "pods/log"),
-                           ("get", "deployments.apps/disconnect-2022")]:
+    for verb, resource in [("list", "pods"), ("list", "events"), ("get", "pods/log")]:
         check_access("disconnect", verb, resource, True)
-    check_access("argocd", "get", "applications.argoproj.io/disconnect", True)
+    for app, workloads in SITES.items():
+        check_access("argocd", "get", f"applications.argoproj.io/{app}", True)
+        for workload in workloads:
+            check_access(app, "get", f"deployments.apps/{workload}", True)
+        check_access(app, "list", "deployments.apps", False)
+        check_access(app, "get", "deployments.apps/another-deployment", False)
+        check_access(app, "get", "secrets", False)
+        check_access(app, "patch", "deployments.apps", False)
+        if app != "disconnect":
+            check_access(app, "list", "pods", False)
+            check_access(app, "list", "events", False)
+            check_access(app, "get", "pods/log", False)
     check_access("argocd", "get", "applications.argoproj.io/t3code", False)
     check_access("argocd", "list", "applications.argoproj.io", False)
     check_access("agents", "list", "pods", False)
