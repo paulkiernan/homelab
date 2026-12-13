@@ -37,6 +37,10 @@ spec:
                 secretKeyRef:
                   name: mariadb-secret
                   key: password
+            # Avoid the Spring Boot nested JAR class-loading hang on HTTP requests.
+            # https://github.com/grimmory-tools/grimmory/issues/2861
+            - name: SPRING_THREADS_VIRTUAL_ENABLED
+              value: "false"
             - name: DISK_TYPE
               value: "LOCAL"
             - name: TZ
@@ -72,22 +76,25 @@ spec:
           # Allow up to 10 minutes before liveness takes over.
           startupProbe:
             httpGet:
-              path: /
-              port: 6060
+              path: /api/v1/healthcheck
+              port: http
             initialDelaySeconds: 30
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 57
+          # Readiness can withdraw the pod during a stall. Give it about a
+          # minute to recover before forcing another multi-minute cold start.
           livenessProbe:
             httpGet:
-              path: /
-              port: 6060
+              path: /api/v1/healthcheck
+              port: http
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 6
           readinessProbe:
             httpGet:
-              path: /
-              port: 6060
+              path: /api/v1/healthcheck
+              port: http
             periodSeconds: 5
             timeoutSeconds: 5
       volumes:
