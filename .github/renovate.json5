@@ -22,13 +22,16 @@
     title: 'Renovate Dashboard',
   },
   semanticCommits: 'enabled',
-  rebaseWhen: 'conflicted',
+  // The main ruleset requires CI against the latest base before each merge.
+  rebaseWhen: 'behind-base-branch',
   suppressNotifications: [
     'prIgnoreNotification',
   ],
   // Automerge through a PR rather than straight onto main (the preset's
   // :automergeBranch): main is what ArgoCD deploys, so every change keeps a
   // PR and its CI run.
+  // GitHub auto-merge is disabled. Renovate merges eligible PRs on its own runs.
+  platformAutomerge: false,
   automergeType: 'pr',
   automergeStrategy: 'squash',
   argocd: {
@@ -365,6 +368,12 @@
       ],
       semanticCommitScope: 'kubernetes',
       commitMessageTopic: 'Kubernetes',
+    },
+
+    // The diagnostics runtime has a Kubernetes identity. Review image changes.
+    {
+      matchFileNames: ['kubernetes/argocd/apps/infrastructure/homelab-mcp/**'],
+      automerge: false,
     },
 
     // T3 Code

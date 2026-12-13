@@ -60,3 +60,24 @@ tasks:
     preconditions:
       - msg: Docker is not running
         sh: docker info
+
+  diagnostics-test:
+    desc: Test the homelab MCP pilot locally with ephemeral certificates and fake upstreams
+    dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/infrastructure/homelab-mcp"
+    cmd: python3 -B -m unittest -v
+
+  diagnostics-rotate:
+    desc: Replace both SOPS-encrypted MCP certificate bundles for review together
+    dir: "{{.ROOT_DIR}}"
+    cmd: python3 kubernetes/argocd/apps/infrastructure/homelab-mcp/rotate.py
+    preconditions:
+      - msg: SOPS and OpenSSL are required
+        sh: command -v sops && command -v openssl
+
+  diagnostics-verify:
+    desc: Check pilot RBAC and call the deployed MCP client from an admin workstation after sync
+    dir: "{{.ROOT_DIR}}"
+    cmd: python3 kubernetes/argocd/apps/infrastructure/homelab-mcp/verify.py
+    preconditions:
+      - msg: kubectl and the workstation kubeconfig are required
+        sh: command -v kubectl && test -f "{{.KUBECONFIG_FILE}}"

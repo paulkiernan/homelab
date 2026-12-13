@@ -15,7 +15,7 @@ spec:
 ---
 # The T3 server runs model-directed code with your credentials, so it gets the
 # public internet (Anthropic, GitHub, npm, Chrome-for-Testing, package
-# registries) and nothing at home.
+# registries) and the diagnostics service below.
 #
 # How Cilium reads this: an ipBlock only ever matches addresses outside the
 # cluster ("world"). Other pods, Services and the nodes themselves are never
@@ -62,6 +62,17 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    # One authenticated diagnostics endpoint. No API, Grafana or LAN access.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: homelab-mcp
+          podSelector:
+            matchLabels:
+              app: homelab-mcp
+      ports:
+        - protocol: TCP
+          port: 8443
     # The public internet, any port (git over SSH, dev servers' upstreams).
     - to:
         - ipBlock:
