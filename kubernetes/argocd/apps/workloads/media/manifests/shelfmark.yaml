@@ -1,5 +1,5 @@
 ---
-# Shelfmark shares the media stack's indexers, download client and admin login.
+# Shelfmark shares the media admin login and delivers ebooks directly to BookDrop.
 # Its SQLite databases need local filesystem semantics. The NAS holds both the
 # iSCSI config volume and Grimmory's shared NFS inbox.
 apiVersion: v1
@@ -48,7 +48,7 @@ spec:
         # Builtin auth needs a local admin before the first login. Use the
         # pinned app's user API and keep the cleartext login out of the server.
         - name: seed-admin
-          image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
+          image: ghcr.io/calibrain/shelfmark:v1.8.0
           command: [python, -c]
           args:
             - |
@@ -85,7 +85,7 @@ spec:
               mountPath: /config
       containers:
         - name: shelfmark
-          image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
+          image: ghcr.io/calibrain/shelfmark:v1.8.0
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -112,41 +112,54 @@ spec:
               value: universal
             - name: SHOW_COMBINED_SELECTOR
               value: "false"
-            - name: DIRECT_DOWNLOAD_ENABLED
-              value: "false"
+            # Keep Open Library for discovery. Only Anna's Archive supplies files.
             - name: DEFAULT_RELEASE_SOURCE
-              value: prowlarr
-            - name: PROWLARR_ENABLED
+              value: direct_download
+            - name: DIRECT_DOWNLOAD_ENABLED
               value: "true"
-            - name: PROWLARR_URL
-              value: http://prowlarr:9696
-            - name: PROWLARR_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: prowlarr
-                  key: PROWLARR__AUTH__APIKEY
-            - name: PROWLARR_USE_SEED_PREFERENCES
-              value: "true"
-            - name: PROWLARR_TORRENT_CLIENT
-              value: qbittorrent
-            - name: PROWLARR_TORRENT_ACTION
-              value: keep
-            - name: QBITTORRENT_URL
-              value: http://qbittorrent:8080
-            - name: QBITTORRENT_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: qbittorrent
-                  key: WEBUI_USERNAME
-            - name: QBITTORRENT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: qbittorrent
-                  key: WEBUI_PASSWORD
-            - name: QBITTORRENT_CATEGORY
-              value: books
-            - name: HARDLINK_TORRENTS
+            - name: AA_MIRROR_URLS
+              value: https://annas-archive.gl
+            - name: AA_BASE_URL
+              value: auto
+            - name: FAST_SOURCES_DISPLAY
+              value: '[]'
+            - name: SOURCE_PRIORITY
+              value: '[{"id":"aa-slow-nowait","enabled":true},{"id":"aa-slow-wait","enabled":true}]'
+            # Lite persisted its external resolver setting. Use the standard
+            # image's bundled browser, with no separate service or donor key.
+            - name: USING_EXTERNAL_BYPASSER
               value: "false"
+            # Shelfmark syncs env to /config. Clear the previous connections
+            # on upgrade as well as removing the Kubernetes secret references.
+            - name: PROWLARR_ENABLED
+              value: "false"
+            - name: PROWLARR_URL
+              value: ""
+            - name: PROWLARR_API_KEY
+              value: ""
+            - name: PROWLARR_TORRENT_CLIENT
+              value: ""
+            - name: QBITTORRENT_URL
+              value: ""
+            - name: QBITTORRENT_USERNAME
+              value: ""
+            - name: QBITTORRENT_PASSWORD
+              value: ""
+            # Keep other release plugins off even if enabled in saved settings.
+            - name: JACKETT_ENABLED
+              value: "false"
+            - name: NEWZNAB_ENABLED
+              value: "false"
+            - name: SLSKD_ENABLED
+              value: "false"
+            - name: ABB_ENABLED
+              value: "false"
+            - name: LIBGEN_SEARCH_ENABLED
+              value: "false"
+            - name: WEBSHARE_ENABLED
+              value: "false"
+            - name: IRC_SERVER
+              value: ""
             - name: SUPPORTED_FORMATS
               value: epub,pdf,mobi,azw3,azw,fb2,cbz,cbr,cb7
             - name: BOOKS_OUTPUT_MODE
@@ -176,20 +189,22 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 512Mi
             limits:
-              memory: 1Gi
+              memory: 2Gi
           volumeMounts:
             - name: config
               mountPath: /config
-            - name: media
-              mountPath: /media/torrents/books
-              subPath: torrents/books
-              readOnly: true
+            - name: chromium-shm
+              mountPath: /dev/shm
             - name: media
               mountPath: /books
               subPath: shelfmark
       volumes:
+        - name: chromium-shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
         - name: config
           persistentVolumeClaim:
             claimName: shelfmark-config
