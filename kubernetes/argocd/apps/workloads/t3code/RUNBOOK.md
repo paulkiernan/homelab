@@ -178,10 +178,17 @@ Developer settings:
   and merge outside T3. The shared owner identity can still merge a passing PR.
   Enforcing independent review requires a separate identity and merge restrictions.
   Audit other credentials and access to repositories and registries that publish deployed images.
-- **Permissions**: Contents, Pull requests and Issues read/write; Actions
-  and Commit statuses read-only, so agents can read CI results; Metadata
-  read (automatic). Leave **Workflows** at No access: workflows can read the
-  repos' secrets, and some deploy into this one. Leave the rest at No access.
+- Give the token read/write access to Contents and Pull requests. For PRs
+  that edit `.github/workflows/`, grant **Workflows read/write** as well.
+  Keep Actions and Commit statuses read-only for CI results. Grant Issues
+  write only for issue management. Metadata read is automatic.
+- Workflows write applies to every selected repository. Prefer a token
+  scoped to this repository for workflow changes. Review triggers, job
+  permissions and secret access before pushing. A same-repository branch
+  can run Actions before merge and may have access to repository secrets
+  or package publishing. Protect sensitive credentials with GitHub
+  environments restricted to the `main` branch and remove any duplicate
+  repository secrets after migration.
 - **Expiration**: 90 days, with a reminder to rotate it.
 
 Then store it:
