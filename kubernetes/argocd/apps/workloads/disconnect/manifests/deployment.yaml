@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: disconnect-2022
-          image: ghcr.io/paulkiernan/disconnect-2022:latest
+          image: ghcr.io/paulkiernan/disconnect-2022:latest@sha256:04a0c86ad9e8ae91f923b8351af637c8352a38904d833d0941d36bb185c9b850
           imagePullPolicy: Always
           ports:
             - containerPort: 80
@@ -38,5 +38,3 @@ spec:
               scheme: HTTP
             initialDelaySeconds: 3
             periodSeconds: 3
-      imagePullSecrets:
-        - name: dockerconfigjson-github-com
