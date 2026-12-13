@@ -1,0 +1,64 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: diagnostics
+  namespace: homelab-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: homelab-mcp
+  template:
+    metadata:
+      labels:
+        app: homelab-mcp
+    spec:
+      serviceAccountName: diagnostics
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: diagnostics
+          image: docker.io/library/python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+          command: ["python3", "-I", "-B", "-u", "/app/server.py"]
+          ports:
+            - name: tls
+              containerPort: 8443
+          readinessProbe:
+            tcpSocket:
+              port: tls
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 96Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: tls
+              mountPath: /run/tls
+              readOnly: true
+      volumes:
+        - name: app
+          configMap:
+            name: diagnostics
+        - name: tls
+          secret:
+            secretName: homelab-mcp-server
+            defaultMode: 0440

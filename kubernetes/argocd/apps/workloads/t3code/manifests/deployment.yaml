@@ -149,6 +149,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            - name: mcp-client
+              mountPath: /opt/homelab-mcp
+              readOnly: true
+            - name: mcp-tls
+              mountPath: /run/homelab-mcp
+              readOnly: true
             - name: home
               mountPath: /home/agent
             - name: tmp
@@ -163,6 +169,14 @@ spec:
             #   mountPath: /run/secrets/anthropic-console
             #   readOnly: true
       volumes:
+        - name: mcp-client
+          configMap:
+            name: homelab-mcp-client
+        - name: mcp-tls
+          secret:
+            secretName: homelab-mcp-client
+            defaultMode: 0440
+            optional: true  # T3 must start even if diagnostics or SOPS is down.
         - name: home
           persistentVolumeClaim:
             claimName: t3code-home

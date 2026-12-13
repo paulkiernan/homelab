@@ -17,12 +17,12 @@ phone app, the T3 desktop app, or a browser at
 
 ## How it is locked down
 
-The agents run code that a model chooses, with your logins. The pod is built
-so that the worst case is limited to "an agent misuses your Claude, Pi, omp and
-GitHub credentials, and your repos". Your home network and the cluster stay out
-of reach.
+Agents and the browser share an identity, storage and network access.
+Every process in the pod can use the GitHub login and the
+[read-only diagnostics pilot](../../infrastructure/homelab-mcp/RUNBOOK.md).
+Keep deployment authority and administrative credentials outside this pod.
 
-- **No Kubernetes access.** The pod has its own ServiceAccount with no token
+- **No direct Kubernetes API access.** The pod has its own ServiceAccount with no token
   mounted and no RBAC. The image and the PVC have no kubeconfig.
 - **No privileges.** The pod runs as UID/GID 1000 (`agent`) with
   `runAsNonRoot`. It drops ALL capabilities and sets
@@ -32,10 +32,9 @@ of reach.
 - **Network.** In the `agents` namespace everything is denied unless a policy
   allows it:
   - Inbound: only the Tailscale operator's proxy for this namespace, on port 3773.
-  - Outbound: CoreDNS, plus the public internet on any port.
+  - Outbound: CoreDNS, the public internet and the diagnostics service over mutual TLS on TCP 8443.
   - Denied outbound: 10/8, 172.16/12, 192.168/16 (LAN, NAS, nodes, router),
-    100.64/10 (the tailnet) and 169.254/16. Other pods and Services are
-    unreachable too.
+    100.64/10 (the tailnet) and 169.254/16. Other pods and Services remain blocked.
   - `manifests/networkpolicy.yaml` has a commented allowlist for opening
     single home services later.
 - **Remote access.** The operator's Ingress is used, not a Tailscale sidecar.
@@ -50,8 +49,8 @@ of reach.
   `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, because either one would
   override the subscription login. The one supported way to add a Console key
   is described in [A Console API key](#a-console-api-key).
-- **Secrets are SopsSecrets.** These are `manifests/github-token.sops.yaml`
-  and `manifests/ghcr-pull-secret.sops.yaml`.
+- **Secrets are SopsSecrets.** These are `manifests/github-token.sops.yaml`,
+  `manifests/mcp-tls.sops.yaml` and `manifests/ghcr-pull-secret.sops.yaml`.
 
 **Exceptions**, each one deliberate:
 
@@ -64,9 +63,9 @@ of reach.
    host mounts, like every block-storage CSI driver. It runs in its own
    namespace, `synology-csi`, not next to the agents.
 
-What an agent **can** reach: everything in `/home/agent`, which includes your
-Claude, Pi, omp and gh logins, and anything on the internet that those logins
-open. Scope the GitHub token to the repos you want agents touching.
+Agents can read everything in `/home/agent`, including your Claude, Pi,
+omp and gh logins. The diagnostics certificate is mounted separately at
+`/run/homelab-mcp`. Scope the GitHub token to the repos you want agents touching.
 
 ## Sizing
 
@@ -178,7 +177,9 @@ Developer settings:
   repo lets an agent push straight to `main`, because a token acts as you
   and admins skip `main`'s protection here; ArgoCD would then deploy
   whatever it pushed. Leave `homelab` out to keep agents' cluster changes
-  going through your review.
+  going through your review. Also exclude repositories and registries that publish
+  deployed images, workflow or infrastructure changes. Audit cached logins and SSH
+  keys too. T3 can prepare a local commit or patch without upstream write access.
 - **Permissions**: Contents, Pull requests and Issues read/write; Actions
   and Commit statuses read-only, so agents can read CI results; Metadata
   read (automatic). Leave **Workflows** at No access: workflows can read the
