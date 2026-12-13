@@ -8,7 +8,7 @@
 # The pod runs code that models choose, with your logins, so it is locked
 # down: no Kubernetes API token, non-root with no capabilities, RuntimeDefault
 # seccomp, a read-only root filesystem, and a NetworkPolicy that allows the
-# Tailscale proxy in and only the public internet out.
+# Tailscale proxy inbound and diagnostics, DNS and the public internet out.
 #
 # Image: images/t3code. Setup, upgrades, backups and revoking access:
 # ../RUNBOOK.md.
@@ -18,6 +18,7 @@ resources:
   - namespace.yaml
   - serviceaccount.yaml
   - ghcr-pull-secret.sops.yaml
+  - mcp-tls.sops.yaml
   - github-token.sops.yaml
   # - anthropic-console.sops.yaml  # RUNBOOK.md, "A Console API key"
   - pvc.yaml
@@ -26,3 +27,8 @@ resources:
   - tailscale-ingress.yaml
   - networkpolicy.yaml
   - db-backup.yaml
+configMapGenerator:
+  - name: homelab-mcp-client
+    namespace: agents
+    files:
+      - mcp.py

@@ -367,6 +367,12 @@
       commitMessageTopic: 'Kubernetes',
     },
 
+    // The diagnostics runtime has a Kubernetes identity. Review image changes.
+    {
+      matchFileNames: ['kubernetes/argocd/apps/infrastructure/homelab-mcp/**'],
+      automerge: false,
+    },
+
     // T3 Code
     {
       // images/t3code/Dockerfile: the base image and the `# renovate:` pins,
