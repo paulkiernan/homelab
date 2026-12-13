@@ -61,6 +61,16 @@ tasks:
       - msg: Docker is not running
         sh: docker info
 
+  check-app:
+    desc: Check a deployed tailnet UI from T3 (-- home [--preview])
+    dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code"
+    cmd: python3 -B check_app.py {{.CLI_ARGS}}
+
+  check-app-test:
+    desc: Test T3 app policies and preview routing offline
+    dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code"
+    cmd: python3 -B -m unittest -v test_check_app
+
   diagnostics-test:
     desc: Test the homelab MCP pilot locally with ephemeral certificates and fake upstreams
     dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/infrastructure/homelab-mcp"
