@@ -106,8 +106,8 @@
   ],
   packageRules: [
     {
-      // First-party images are bumped by each app repo's own CI, and the
-      // Renovate token cannot read these private packages anyway.
+      // Most first-party packages are private and maintained by the app repos.
+      // The two public disconnect images opt back in below.
       matchDatasources: [
         'docker',
       ],
@@ -368,6 +368,20 @@
       ],
       semanticCommitScope: 'kubernetes',
       commitMessageTopic: 'Kubernetes',
+    },
+
+    // Keep the public, multi-architecture indexes pinned and review digest
+    // changes. The latest tags alone would deploy outside our PR workflow.
+    {
+      matchDatasources: ['docker'],
+      matchFileNames: ['kubernetes/argocd/apps/workloads/disconnect/manifests/**'],
+      matchPackageNames: [
+        'ghcr.io/paulkiernan/disconnect-2022',
+        'ghcr.io/paulkiernan/disconnect-2023',
+      ],
+      enabled: true,
+      pinDigests: true,
+      automerge: false,
     },
 
     // The diagnostics runtime has a Kubernetes identity. Review image changes.
