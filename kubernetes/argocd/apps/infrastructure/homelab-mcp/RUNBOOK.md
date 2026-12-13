@@ -10,8 +10,9 @@ doesn't have the MCP tool enabled. Treat the whole pod as one client.
    no bypass on `main`. T3 may open and update PRs. The owner reviews and
    merges outside T3. The shared owner token can still merge passing PRs.
    Repository instructions alone cannot enforce separation of duties.
-2. Review cached credentials, SSH keys and access to image publishers. Both
-   `disconnect` Deployments use mutable `latest` tags.
+2. Review cached credentials, SSH keys and access to image publishers. The two public
+   `disconnect` images use reviewed multi-architecture digests. Keep the
+   digest when updating either image.
 3. Review RBAC, selectors and the resolved image digest. Keep `disconnect`
    dedicated to the pilot. The service can list every pod and event and read
    every container log in that namespace. It can also read the three
