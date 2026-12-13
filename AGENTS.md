@@ -113,7 +113,9 @@ my-task:
    `task kubernetes:kustomize-build`, `task kubernetes:kubeconform` and `task sops:check`.
    Run `task t3code:review-sites` for the public sites below.
 3. Push the feature branch to `origin` and open a PR against `main`. Include the change, impact, validation, verification gaps and rollback steps.
-   If the token blocks a change (especially under `.github/workflows/`), provide that change as a private patch. Keep credentials and incident data out of PRs.
+   Include `.github/workflows/` changes in the PR. Review triggers, permissions, secret access and publishing effects
+   before pushing because a branch workflow can run before merge. Use a private patch only if GitHub blocks the push.
+   Keep credentials and incident data out of PRs.
 4. Keep the branch current for the required `ci-status` check. **Never push to `main`, approve, merge or enable auto-merge from T3.** The owner reviews and merges outside T3 after CI passes.
 
 ### Cluster verification after merge

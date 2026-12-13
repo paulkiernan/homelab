@@ -178,10 +178,17 @@ Developer settings:
   and merge outside T3. The shared owner identity can still merge a passing PR.
   Enforcing independent review requires a separate identity and merge restrictions.
   Audit other credentials and access to repositories and registries that publish deployed images.
-- **Permissions**: Contents, Pull requests and Issues read/write; Actions
-  and Commit statuses read-only, so agents can read CI results; Metadata
-  read (automatic). Leave **Workflows** at No access: workflows can read the
-  repos' secrets, and some deploy into this one. Leave the rest at No access.
+- Give the token read/write access to Contents and Pull requests. For PRs
+  that edit `.github/workflows/`, grant **Workflows read/write** as well.
+  Keep Actions and Commit statuses read-only for CI results. Grant Issues
+  write only for issue management. Metadata read is automatic.
+- Workflows write applies to every selected repository. Prefer a token
+  scoped to this repository for workflow changes. Review triggers, job
+  permissions and secret access before pushing. A same-repository branch
+  can run Actions before merge and may have access to repository secrets
+  or package publishing. Protect sensitive credentials with GitHub
+  environments restricted to the `main` branch and remove any duplicate
+  repository secrets after migration.
 - **Expiration**: 90 days, with a reminder to rotate it.
 
 Then store it:
@@ -324,6 +331,18 @@ per thread from the composer (`mod+shift+a`).
   local images, but only in Full access threads.
 - A virtual desktop with screen recording is phase 2 (not built yet).
 
+## Validation tools
+
+From a checkout in T3, run `task --list`. Task, Kustomize, kubeconform,
+yq, SOPS, ShellCheck, actionlint, zizmor, yamllint and PyYAML live in
+`/usr/local` outside the home volume. Run `task t3code:review-sites` for
+public-site PRs. Use `actionlint` and `zizmor --offline .github/workflows`
+to check workflow changes before handing off a patch.
+
+New SOPS files use the public recipients in `.sops.yaml`. Decryption and
+key rotation stay on a trusted workstation. Never put a private key or
+admin kubeconfig in the T3 pod. Use disposable data for encryption tests.
+
 ## Upgrading
 
 The image pins every version in `images/t3code/Dockerfile`. Self-updates are
@@ -338,6 +357,11 @@ button for this server.** Any provider update it installs lands in
      entry). If you forget the Chrome pair, nothing breaks: T3 downloads its
      own copy to the PVC the first time a tab opens.
    - **Claude Code, Pi, omp or gh**: bump the version and `IMAGE_REVISION`.
+   - **Validation tools**: match CI and `.tool-versions` where possible.
+     Verify the Linux amd64 asset checksums in `images/t3code/install-validation.sh`
+     against upstream releases. Check the CPython wheel hashes in
+     `images/t3code/requirements.txt` when changing versions or Debian releases.
+     Bump `IMAGE_REVISION` and review Renovate's grouped image PR.
 2. Open a PR. The workflow builds the image without pushing it.
 3. Merge. The workflow pushes `ghcr.io/paulkiernan/t3code:<version>-<revision>`.
    It refuses to overwrite an existing tag.

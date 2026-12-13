@@ -13,7 +13,7 @@
 #
 # amd64 only: the pod runs on k8s-worker-05, and the Chrome checksum below is
 # for linux64.
-FROM node:24.24.0-trixie-slim
+FROM node:24.24.0-trixie-slim AS base
 
 # The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>. Bump IMAGE_REVISION for a
 # change that keeps the T3 version; reset it to 1 when T3CODE_VERSION moves.
@@ -21,7 +21,7 @@ FROM node:24.24.0-trixie-slim
 # in one PR a week (.github/renovate.json5).
 # renovate: datasource=github-releases depName=pingdotgg/t3code
 ARG T3CODE_VERSION=0.1.15
-ARG IMAGE_REVISION=2
+ARG IMAGE_REVISION=3
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.346
 # renovate: datasource=npm depName=@earendil-works/pi-coding-agent
@@ -51,6 +51,28 @@ RUN apt-get update \
         ca-certificates curl git jq less openssh-client openssl procps python3 \
         ripgrep rsync sqlite3 tini tmux unzip xz-utils \
     && rm -rf /var/lib/apt/lists/*
+
+# Keep pip and its build dependencies out of the server and backup job.
+FROM base AS validation
+# renovate: datasource=github-releases depName=go-task/task
+ARG TASK_VERSION=v3.38.0
+# renovate: datasource=docker depName=registry.k8s.io/kustomize/kustomize
+ARG KUSTOMIZE_VERSION=v5.8.3
+# renovate: datasource=github-releases depName=yannh/kubeconform
+ARG KUBECONFORM_VERSION=v0.8.0
+# renovate: datasource=github-releases depName=mikefarah/yq
+ARG YQ_VERSION=v4.54.3
+# renovate: datasource=github-releases depName=getsops/sops
+ARG SOPS_VERSION=v3.13.3
+# renovate: datasource=github-releases depName=rhysd/actionlint
+ARG ACTIONLINT_VERSION=v1.7.12
+# renovate: datasource=github-releases depName=koalaman/shellcheck
+ARG SHELLCHECK_VERSION=v0.12.0
+COPY install-validation.sh requirements.txt /tmp/checks/
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+    && bash /tmp/checks/install-validation.sh /out
+
+FROM base AS server
 
 # GitHub CLI from its release, checked against the release's checksums.
 RUN deb="gh_${GH_VERSION}_linux_$(dpkg --print-architecture).deb" \
@@ -112,6 +134,10 @@ RUN [ "$(dpkg --print-architecture)" = amd64 ] \
     && rm -rf /var/lib/apt/lists/* \
     && "${dir}/chrome-headless-shell" --version
 
+# Install read-only validation tools outside the home PVC. Never copy
+# workstation secrets, kubeconfig or any AGE private key into the image.
+COPY --from=validation /out/ /usr/local/
+
 # The agent user, UID/GID 1000. Chrome's sandbox refuses root, and nothing
 # here needs it. The base image's `node` user already has 1000; rename it.
 RUN usermod --login agent --home /home/agent --move-home node \
@@ -157,6 +183,9 @@ USER 1000:1000
 RUN export HOME=/tmp/verify \
     && t3 --version && t3 policy check /etc/t3code/policy.json \
     && bash -lc 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) exit 1 ;; esac' \
+    && task --version && kustomize version && kubeconform -v && yq --version \
+    && sops --version --disable-version-check && actionlint -version && shellcheck --version \
+    && yamllint --version && zizmor --version && python3 -I -c 'import yaml' \
     && claude --version && pi --version && omp --version && gh --version \
     && /opt/t3-browser/tools/chrome-headless-shell/linux64/*/chrome-headless-shell --version \
     && rm -rf /tmp/verify
