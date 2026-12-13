@@ -37,6 +37,7 @@ this repository, both are only read here, and nothing in either is generated:
                       whether any other alert can fire). Each file's header explains why
                       its rules exist; EXPECTED_HOMELAB_ALERT_RULES pins both
                       the set of files and each file's rule count.
+  investigation.py    Incident panels, filters and upstream rule mappings.
   dashboards/*.json   hand-authored dashboards, provisioned into the same
                       `Kubernetes` folder as the vendored ones. Selector-checked
                       like the upstream set, since they are written against this
@@ -65,7 +66,9 @@ result exists" is the correct firing condition where `$A > 0` would never fire
 for those rules. Annotation templates are rewritten `$value` ->
 `$values.A.Value` because Grafana's own `$value` is a formatted string while
 the template functions (humanize, humanizePercentage, humanizeDuration) want
-the float. A query error leaves a converted rule in its last state
+the float. For the homelab capacity ratios only, keep healthy readings in
+A and use the original comparison in C so recovery notifications include a
+measurement. A query error leaves a converted rule in its last state
 (EXEC_ERR_STATE); only DATASOURCE_CANARY_ALERT turns it into an alert, and
 assert_error_states() holds every emitted rule to exactly that split.
 
@@ -89,9 +92,12 @@ import json
 import re
 import sys
 from collections.abc import Iterator
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
+
+import investigation
 
 HERE = Path(__file__).resolve().parent
 MANIFESTS = HERE / "manifests"
@@ -557,7 +563,14 @@ def convert_alert_rule(rule: dict, context: str, unique_name: bool) -> dict:
         key: VALUE_TEMPLATE.sub("$values.A.Value", value)
         for key, value in (rewritten.get("annotations") or {}).items()
     }
-    return {
+    # No-data evaluations have no A. Humanizers reject nil, and 0 can be a
+    # legitimate firing value, so test the query result, not its numeric value.
+    for key, value in annotations.items():
+        if "$values.A.Value" in value:
+            annotations[key] = "{{ if $values.A }}" + value + "{{ end }}"
+    if rewritten.get("for", "0s") != "0s":
+        annotations["pending_for"] = rewritten["for"]
+    result = {
         "uid": alertname if unique_name else f"{alertname}-{severity[:4]}",
         "title": alertname if unique_name else f"{alertname} ({severity})",
         "condition": "C",
@@ -598,6 +611,43 @@ def convert_alert_rule(rule: dict, context: str, unique_name: bool) -> dict:
             },
         ],
     }
+
+    # Filtered PromQL returns no series after recovery. Grafana would mark
+    # it NoData and reuse the firing screenshot. Evaluate the same comparison
+    # in C for our simple percentage rules and preserve the full series in A.
+    if alertname in {
+        "HomelabNodeDiskSpaceHigh", "HomelabPrometheusStorageHigh",
+        "HomelabNodeCPURequestsHigh", "HomelabNodeMemoryRequestsHigh",
+    }:
+        measurement, _, threshold = rewritten["expr"].strip().rpartition(" > ")
+        if not measurement or not threshold.isdecimal():
+            die(f"{context}: expected a final percentage threshold on {alertname}")
+        result["data"][0]["model"]["expr"] = measurement
+        result["data"][1]["model"]["expression"] = f"$A > {threshold}"
+        # A missing series may resolve with the last firing annotations.
+        # A stale above-threshold value must never be reported as healthy.
+        annotations["recovery_reading"] = (
+            "{{ if $values.A }}{{ if le $values.A.Value " + threshold + ".0 }}"
+            '{{ printf "%.1f" $values.A.Value }}%{{ end }}{{ end }}'
+        )
+
+    # Optional context uses the same labels as A. Keep the condition on A
+    # alone so that a missing companion metric does not mask an incident.
+    if alertname in {"KubePodCrashLooping", "HomelabNodeDiskSpaceHigh"}:
+        context_query = deepcopy(result["data"][0])
+        context_query["refId"] = context_query["model"]["refId"] = "B"
+        if alertname == "KubePodCrashLooping":
+            extra = (
+                f'0 * ({rewritten["expr"].strip()}) + on(namespace,pod,container) group_left '
+                'sum by(namespace,pod,container) (increase(kube_pod_container_status_restarts_total[30m]))'
+            )
+            annotations["reading"] = '{{ with $values.B }}{{ printf "%.0f" .Value }} restarts in 30m{{ end }}'
+        else:
+            extra = 'node_filesystem_avail_bytes{job="integrations/node_exporter",fstype=~"xfs|ext4",mountpoint!~"/boot.*"} / 1024^3'
+            annotations["reading"] += '{{ with $values.B }} · {{ printf "%.1f" .Value }} GiB free{{ end }}'
+        context_query["model"]["expr"] = extra
+        result["data"].insert(1, context_query)
+    return result
 
 
 def convert_alert_rules(pairs: list[tuple[str, dict]]) -> list[dict]:
@@ -643,7 +693,22 @@ def build_kubernetes_alert_groups(groups: dict[str, dict]) -> list[dict]:
 
     converted = convert_alert_rules([(f"upstream group {name!r}", rule) for name, rule in pairs])
     grouped: dict[str, list[dict]] = {name: [] for name in ALERT_GROUPS}
-    for (name, _), rendered in zip(pairs, converted):
+    links = investigation.rule_panels()
+    for (name, original), rendered in zip(pairs, converted):
+        if original["alert"] not in links:
+            die(f"no investigation panel for {original['alert']}")
+        uid, signal = links[original["alert"]]
+        rendered["annotations"].update({
+            DASHBOARD_UID_ANNOTATION: uid,
+            PANEL_ID_ANNOTATION: str(signal.id),
+            "first_check": signal.check,
+            "chart_name": signal.title,
+        })
+        if original["alert"] in {"NodeNetworkReceiveErrs", "NodeNetworkTransmitErrs"}:
+            # The upstream description formats an error ratio as an event count.
+            rendered["annotations"]["reading"] = (
+                "{{ with $values.A }}{{ .Value | humanizePercentage }} errors (limit 1%){{ end }}"
+            )
         grouped[name].append(rendered)
 
     total = sum(len(rules) for rules in grouped.values())
@@ -708,7 +773,7 @@ def assert_panel_links(groups: list[dict], panels: dict[str, set[str]]) -> None:
             panel = annotations.get(PANEL_ID_ANNOTATION)
             title = rule.get("title")
             if uid is None and panel is None:
-                continue
+                die(f"rule {title!r} has no investigation panel")
             if (uid is None) != (panel is None):
                 die(
                     f"group {group['name']!r} rule {title!r} sets only one of "
@@ -844,8 +909,14 @@ def build() -> dict[Path, str]:
     # cluster's job labels directly, but they are still selector-CHECKED, so a
     # mistyped job name fails the build instead of rendering an empty panel.
     homelab_panels: dict[str, set[str]] = {}
-    for path in sorted(HOMELAB_DASHBOARDS_DIR.glob("*.json")):
-        rendered = render_dashboard(path.name, path.read_text(encoding="utf-8"))
+    sources = [(path, path.read_text(encoding="utf-8"))
+               for path in sorted(HOMELAB_DASHBOARDS_DIR.glob("*.json"))]
+    for board in investigation.dashboards(DATASOURCE_UID):
+        if len(dashboard_panel_ids(board)) != len(board["panels"]):
+            die(f"duplicate or missing panel ID on {board['uid']}")
+        sources.append((HOMELAB_DASHBOARDS_DIR / (board["uid"] + ".json"), json.dumps(board)))
+    for path, raw in sources:
+        rendered = render_dashboard(path.name, raw)
         document = json.loads(rendered)
         assert_selectors_rewritten(str(path), document)
         register_dashboard(rendered, path, kube_dashboard_data, files, seen_uids, seen_assets)
@@ -856,7 +927,7 @@ def build() -> dict[Path, str]:
     kube_groups = build_kubernetes_alert_groups(upstream_groups)
     homelab_sources = homelab_alert_sources()
     homelab_groups = [build_homelab_alert_group(path) for path in homelab_sources]
-    assert_panel_links(homelab_groups, homelab_panels)
+    assert_panel_links(kube_groups + homelab_groups, homelab_panels)
 
     # Grafana keys a rule group by (folder, name) and a rule by uid, so two
     # generated groups that happen to share either would silently overwrite each

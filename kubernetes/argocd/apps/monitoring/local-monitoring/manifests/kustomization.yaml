@@ -6,7 +6,7 @@
 # cluster alert rules and Prometheus recording rules come from the upstream
 # files vendored under ../upstream/ by ../fetch-upstream.py; the homelab
 # alerting rules come from ../alerts/*.yaml and the homelab dashboards from
-# ../dashboards/*.json, both hand-authored source in this repository. The
+# ../dashboards/*.json and ../investigation.py, both hand-authored source in this repository. The
 # hand-authored dashboards are provisioned through the Kubernetes dashboards
 # ConfigMap below rather than one of their own, so they land in the same
 # `Kubernetes` Grafana folder as the vendored set. Regenerate from this app's
@@ -31,6 +31,7 @@ resources:
   # SOPS-encrypted alert delivery secret (Discord webhook URL), exposed to
   # Grafana as $DISCORD_CLUSTER_WEBHOOK_URL for the notifications ConfigMap below.
   - grafana-alerting-secret.sops.yaml
+  - grafana-renderer-secret.sops.yaml
   # Kubernetes dashboards, Grafana-managed cluster alert rules and Prometheus
   # recording rules, generated from ../upstream/ by generate-assets.py — do not
   # hand-edit these three. The dashboards ConfigMap also carries the

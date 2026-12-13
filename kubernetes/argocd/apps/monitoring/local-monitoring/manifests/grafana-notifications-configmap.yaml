@@ -47,59 +47,100 @@ data:
         name: homelab
         template: |
           {{ define "homelab.title" -}}
-          {{ if eq .Status "firing" }}[FIRING{{ if .Alerts.Firing }} {{ len .Alerts.Firing }}{{ end }}]{{ else }}[RESOLVED]{{ end }}
-          {{- with .GroupLabels.alertname }} {{ . }}{{ end }}
-          {{- with .CommonLabels.severity }} ({{ . }}){{ end }}
+          {{ if .Alerts.Firing }}{{ with .CommonLabels.severity }}{{ . | toUpper }}{{ else }}FIRING{{ end }} · {{ len .Alerts.Firing }} firing{{ else }}RESOLVED · {{ len .Alerts.Resolved }} cleared{{ end }}
+          {{- if eq (len .Alerts) 1 }} · {{ template "homelab.scope" (index .Alerts 0) }}{{ end }}
+          {{- with .CommonAnnotations.chart_name }} · {{ . }}{{ else }}{{ with .GroupLabels.alertname }} · {{ . }}{{ end }}{{ end }}
           {{- end }}
 
           {{ define "homelab.scope" -}}
-          {{ with .Labels.name }} `app={{ . }}`{{ end }}
-          {{- with .Labels.node }} `node={{ . }}`{{ end }}
-          {{- if not .Labels.node }}{{ with .Labels.instance }} `at={{ . }}`{{ end }}{{ end }}
-          {{- with .Labels.namespace }} `ns={{ . }}`{{ end }}
-          {{- with .Labels.pod }} `pod={{ . }}`{{ end }}
-          {{- with .Labels.job_name }} `job={{ . }}`{{ end }}
-          {{- with .Labels.daemonset }} `ds={{ . }}`{{ end }}
-          {{- with .Labels.deployment }} `deploy={{ . }}`{{ end }}
-          {{- with .Labels.statefulset }} `sts={{ . }}`{{ end }}
-          {{- with .Labels.mountpoint }} `mount={{ . }}`{{ end }}
-          {{- with .Labels.site }} `site={{ . }}`{{ end }}
-          {{- if not .Labels.pod }}{{ if not .Labels.node }}{{ with .Labels.job }} `scrape={{ . }}`{{ end }}{{ end }}{{ end }}
+          {{- with .Labels -}}
+          {{ if .name }}{{ .name }}
+          {{- else if .node }}{{ .node }}
+          {{- else if .namespace }}{{ .namespace }}{{ with or .deployment .statefulset .daemonset .job_name .cronjob .persistentvolumeclaim .horizontalpodautoscaler .resourcequota .poddisruptionbudget .pod .service }}/{{ . }}{{ end }}
+          {{- else if .instance }}{{ .instance }}
+          {{- else }}{{ or .persistentvolume .job .cluster .alertname }}{{ end }}
+          {{- with or .mountpoint .device .container .condition .resource }} · {{ . }}{{ end }}
+          {{- end }}
           {{- end }}
 
-          {{ define "homelab.detail" -}}
-          **{{ .Labels.alertname }}**{{ with .Labels.severity }} · `{{ . }}`{{ end }}
-          {{ with .Annotations.summary }}{{ . }}
-          {{ end }}{{ with .Annotations.description }}> {{ . }}
-          {{ end }}{{ with .Annotations.Error }}error: `{{ . }}`
-          {{ end }}on:{{ template "homelab.scope" . }}
-          since {{ .StartsAt.Format "Jan 02 15:04 MST" }}{{ with .PanelURL }} · [chart]({{ . }}){{ end }}
-
+          {{ define "homelab.firing" -}}
+          - `{{ template "homelab.scope" . }}`{{ with .Annotations.reading }} · **{{ . }}**{{ end }} · fired <t:{{ .StartsAt.Unix }}:R>
           {{ end }}
 
-          {{ define "homelab.compact" -}}
-          **{{ .Labels.alertname }}**{{ with .Labels.severity }} · `{{ . }}`{{ end }}
-          {{ with .Annotations.summary }}{{ . }}
-          {{ end }}on:{{ template "homelab.scope" . }}
-
+          {{ define "homelab.recovery" -}}
+          - `{{ template "homelab.scope" . }}` · {{ (.EndsAt.Sub .StartsAt).Round 1000000000 }} firing{{ with .Annotations.grafana_state_reason }} · {{ . }}{{ end }} · ended <t:{{ .EndsAt.Unix }}:t>{{ with .Annotations.recovery_reading }} · **{{ . }} at recovery**{{ end }}
           {{ end }}
 
-          {{ define "homelab.brief" -}}
-          - {{ .Labels.alertname }}{{ template "homelab.scope" . }}
+          {{ define "homelab.filters" -}}
+          {{- with .name }}&var-app={{ urlquery . }}{{ end }}
+          {{- with .namespace }}&var-namespace={{ urlquery . }}{{ end }}
+          {{- with .pod }}&var-pod={{ urlquery . }}{{ end }}
+          {{- with .node }}&var-node={{ urlquery . }}{{ end }}
+          {{- with .instance }}&var-instance={{ urlquery . }}{{ end }}
+          {{- with .mountpoint }}&var-mountpoint={{ urlquery . }}{{ end }}
+          {{- with .device }}&var-device={{ urlquery . }}{{ end }}
+          {{- with .persistentvolumeclaim }}&var-persistentvolumeclaim={{ urlquery . }}{{ end }}
+          {{- end }}
+
+          {{ define "homelab.links" -}}
+          {{- $a := index .Alerts 0 -}}
+          {{- if .Alerts.Firing }}{{ $a = index .Alerts.Firing 0 }}{{ end -}}
+          {{- with $a.PanelURL }}[{{ if $.Alerts.Firing }}Chart{{ else }}Incident chart{{ end }}]({{ . }}{{ template "homelab.filters" $.CommonLabels }}) · {{ end -}}
+          {{- with $a.DashboardURL }}[{{ if $.Alerts.Firing }}Live dashboard{{ else }}Dashboard{{ end }}]({{ if $.Alerts.Firing }}{{ reReplaceAll "to=[0-9]+" "to=now" . }}{{ else }}{{ . }}{{ end }}{{ template "homelab.filters" $.CommonLabels }}){{ else }}[Alert rule]({{ $a.GeneratorURL }}){{ end -}}
+          {{- with $a.Annotations.runbook_url }} · [Runbook]({{ . }}){{ end -}}
+          {{- $ns := .CommonLabels.namespace -}}
+          {{- if eq $a.Labels.alertname "HomelabPrometheusUnavailable" }}{{ $ns = "monitoring" }}{{ end -}}
+          {{- if match "^HomelabArgoCD" $a.Labels.alertname }}{{ $ns = "argocd" }}{{ end -}}
+          {{- if match "^HomelabArgoCD" $a.Labels.alertname }} · [Affected apps]({{ $a.DashboardURL }}&viewPanel=6{{ template "homelab.filters" .CommonLabels }}){{ end -}}
+          {{- if $ns -}}
+            {{- $selector := printf "namespace=%q" $ns -}}
+            {{- if match "^HomelabArgoCD" $a.Labels.alertname }}{{ $selector = `namespace="argocd"` }}
+            {{- else if eq $a.Labels.alertname "HomelabPrometheusUnavailable" }}{{ $selector = `namespace="monitoring",pod=~"prometheus-server-.*"` }}
+            {{- else if .CommonLabels.job_name }}{{ $selector = printf "%s,pod=~%q" $selector (printf "%s-.*" .CommonLabels.job_name) }}
+            {{- else if .CommonLabels.cronjob }}{{ $selector = printf "%s,pod=~%q" $selector (printf "%s-.*" .CommonLabels.cronjob) }}
+            {{- else if .CommonLabels.pod }}{{ $selector = printf "%s,pod=%q" $selector .CommonLabels.pod }}{{ end -}}
+            {{- $to := "now" }}{{ if not .Alerts.Firing }}{{ $to = printf "%d" $a.EndsAt.UnixMilli }}{{ end -}}
+            {{- $panes := printf `{"lab":{"datasource":"local-loki","queries":[{"refId":"A","datasource":{"uid":"local-loki","type":"loki"},"expr":%q}],"range":{"from":"%d","to":"%s"}}}` (printf "{%s}" $selector) ($a.StartsAt.Add -3600000000000).UnixMilli $to -}}
+            {{- printf " · [Logs](%s/explore?orgId=1&schemaVersion=1&panes=%s)" (reReplaceAll "/$" "" .ExternalURL) (urlquery $panes) }}
+          {{- else if and .Alerts.Firing (match "^HomelabNodeDiskSpaceHigh" $a.Labels.alertname) }} · [Free bytes]({{ reReplaceAll "/$" "" .ExternalURL }}/d/homelab-storage/_?viewPanel=7&from=now-6h&to=now{{ template "homelab.filters" .CommonLabels }}) · [Blocks and WAL]({{ reReplaceAll "/$" "" .ExternalURL }}/d/homelab-monitoring/_?from=now-6h&to=now)
+          {{- end }}
+          {{- end }}
+
+          {{ define "homelab.details" -}}
+          {{- if .Alerts.Firing -}}
+          {{- $a := index .Alerts.Firing 0 -}}
+          **{{ or .CommonAnnotations.summary $a.Annotations.group_summary $a.Labels.alertname }}**{{ with $a.Annotations.pending_for }} · sustained {{ . }}{{ end }}
+          {{ range $i, $alert := .Alerts.Firing }}{{ if lt $i 3 }}{{ template "homelab.firing" $alert }}{{ end }}{{ end -}}
+          {{ if gt (len .Alerts.Firing) 3 }}_Showing 3 of {{ len .Alerts.Firing }}. See dashboard for all._
+          {{ end -}}
+          {{ if and (eq (len .Alerts.Firing) 1) (not $a.Annotations.reading) }}{{ with $a.Annotations.description }}{{ if or $a.Annotations.runbook_url (not $a.Annotations.first_check) }}{{ printf "%.260s" . }}
+          {{ end }}{{ end }}{{ end -}}
+          {{ with $a.Annotations.Error }}**Error** · {{ printf "%.180s" . }}
+          {{ end -}}
+          {{ with $a.Annotations.first_check }}**Check first** · {{ . }}
+          {{ end -}}
+          {{ end -}}
+          {{ if .Alerts.Resolved }}**{{ len .Alerts.Resolved }} cleared**{{ with .GroupLabels.alertname }} · {{ . }}{{ end }}
+          {{ range $i, $alert := .Alerts.Resolved }}{{ if lt $i 2 }}{{ template "homelab.recovery" $alert }}{{ end }}{{ end -}}
+          {{ if not .Alerts.Firing }}_The attachment may show the original breach. Use the incident chart to verify recovery._
+          {{ end -}}
+          {{ if gt (len .Alerts.Resolved) 2 }}_Showing 2 of {{ len .Alerts.Resolved }} recoveries._
+          {{ end -}}
           {{ end }}
+          {{- end }}
 
           {{ define "homelab.message" -}}
-          {{ if .Alerts.Firing }}**{{ len .Alerts.Firing }} firing**
+          {{- $body := tmpl.Exec "homelab.details" . | trimSpace -}}
+          {{- $links := tmpl.Exec "homelab.links" . -}}
+          {{- if le (len (printf "%s\n\n%s" $body $links)) 2000 -}}
+          {{ $body }}
 
-          {{ if le (len .Alerts.Firing) 2 }}{{ range .Alerts.Firing }}{{ template "homelab.detail" . }}{{ end }}
-          {{- else if le (len .Alerts.Firing) 6 }}{{ range .Alerts.Firing }}{{ template "homelab.compact" . }}{{ end }}
-          {{- else }}{{ range slice .Alerts.Firing 0 6 }}{{ template "homelab.compact" . }}{{ end }}_showing 6 of {{ len .Alerts.Firing }} — open the dashboard for the rest_
-          {{ end }}
-          {{- end }}
-          {{- if .Alerts.Resolved }}
-          **{{ len .Alerts.Resolved }} resolved**
-          {{ if gt (len .Alerts.Resolved) 6 }}{{ range slice .Alerts.Resolved 0 6 }}{{ template "homelab.brief" . }}{{ end }}_and more, {{ len .Alerts.Resolved }} in total_
-          {{ else }}{{ range .Alerts.Resolved }}{{ template "homelab.brief" . }}{{ end }}{{ end }}
+          {{ $links }}
+          {{- else -}}
+          {{ printf "%.650s" $body }}…
+
+          {{- $a := index .Alerts 0 }}
+          {{ with $a.PanelURL }}[Chart]({{ . }}) · {{ end }}{{ with $a.DashboardURL }}[Dashboard]({{ . }}){{ else }}[Alert rule]({{ $a.GeneratorURL }}){{ end }}{{ with $a.Annotations.runbook_url }} · [Runbook]({{ . }}){{ end }}
           {{- end }}
           {{- end }}
     contactPoints:
