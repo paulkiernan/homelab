@@ -38,8 +38,7 @@ python3 generate-assets.py --check
 ```sh
 kubectl -n argocd get application local-monitoring
 kubectl -n monitoring get pods -l app.kubernetes.io/instance=grafana
-kubectl -n monitoring logs deployment/grafana -c grafana --since=15m | grep -Ei 'render|screenshot|provision|notifier'
-kubectl -n monitoring logs deployment/grafana-image-renderer --since=15m
+kubectl -n monitoring get deployment grafana grafana-image-renderer
 ```
 
 From Grafana, share a rendered image of the filesystem panel in
@@ -47,9 +46,36 @@ From Grafana, share a rendered image of the filesystem panel in
 The generic test notification has no linked panel. In the template preview,
 check a single firing alert, several pods, a mixed group and a recovery.
 
-For 401 responses check that both deployments consume the same
-`local-monitoring-renderer` Secret. For timeouts check the render duration,
-Chromium startup and the in-cluster callback. The renderer polls for query
-completion. Grafana allows 12 seconds per capture and one concurrent capture.
+## Missing attachments
+
+A **Chart** link proves the alert has a panel reference. Grafana still
+sends text if image capture fails. Check the original firing time, as a
+repeat notification can reuse the original result.
+
+In Grafana Explore, select local Loki and include a minute before and after
+the firing time. This query only prints status and duration. Avoid sharing
+raw logs because failed requests can include render keys or webhook URLs.
+
+```logql
+{namespace="monitoring",pod=~"grafana-image-renderer-.*"}
+  |= "request complete" |= "/render?"
+  | regexp `status=(?P<code>[0-9]+).*duration=(?P<elapsed>[^ ]+)`
+  | line_format `HTTP {{.code}} in {{.elapsed}}`
+```
+
+- **408 near the deadline** means the renderer ran out of time. Check CPU
+  throttling, Chromium startup and callback latency. The capture budget
+  includes queueing and page navigation before readiness polling starts.
+- **401** warrants checking that both deployments consume the same
+  `local-monitoring-renderer` Secret.
+- **200** means the renderer responded. Check Grafana image storage and
+  notifier errors for the same transition before tuning timeouts.
+- **No matching logs** can mean a missing log stream, a cached result or a
+  failure before the renderer. Check Grafana's capture settings, renderer
+  endpoints and the Grafana container logs on a trusted workstation.
+
+Grafana allows one capture at a time. The 24-second capture deadline and
+the 30-second notification group wait can add together on a failed render.
+
 To stop capture while keeping alerts and links, set
 `unified_alerting.screenshots.capture` to false in `application.yaml` via GitOps.
