@@ -109,7 +109,9 @@ my-task:
 When making changes to cluster configurations, **always follow this workflow**:
 
 1. **Code & Commit**: Make changes to YAML manifests and commit to repository
-2. **Review and merge**: For T3 Code, propose a PR from an authorized fork or provide a patch if unavailable. Never push to `main`, approve, merge or enable auto-merge from T3. The owner reviews and merges after CI passes.
+2. **Review and merge**: From T3 Code, push a feature branch to this repository and open a PR against `main`.
+   If you lack write access, use an authorized fork or provide a patch.
+   Never push to `main`, approve, merge or enable auto-merge from T3. The owner reviews and merges after CI passes.
 3. **Wait for ArgoCD**: Allow 1-3 minutes for ArgoCD to detect changes (automatic polling)
 4. **ArgoCD Auto-Sync**: ArgoCD will automatically synchronize the changes (auto-sync enabled)
 5. **Verify Deployment**: On a trusted workstation, check with kubectl. In T3, use the [read-only MCP pilot](kubernetes/argocd/apps/infrastructure/homelab-mcp/RUNBOOK.md) for `disconnect`.

@@ -6,15 +6,14 @@ doesn't have the MCP tool enabled. Treat the whole pod as one client.
 
 ## Before merging
 
-1. From a trusted device, remove `homelab` and deployment-related writes from
-   the shared GitHub login. Check cached Git credentials, SSH keys, alternate
-   logins and write access to deployed image sources and tags. The two sites
-   use mutable `latest` tags. Retain the shared login for unrelated repositories.
-   This PR does not change the token or GitHub settings.
-2. Keep the ability to merge outside T3. Check branch protection, admin
-   bypass, required CI and any auto-merge exceptions. A token acting as
-   the owner cannot provide an independent review boundary. Use a separate
-   non-privileged fork identity for future agent PRs or export a patch.
+1. From a trusted device, check that the T3 GitHub identity can push feature
+   branches and open PRs in `homelab`. Audit cached credentials, SSH keys,
+   alternate logins and write access to deployed image sources and tags.
+   The two sites use mutable `latest` tags.
+2. Reserve review and merging for the owner outside T3. Check branch
+   protection, admin bypass, required CI and any auto-merge exceptions.
+   Prefer a separate identity without bypass privileges. A token acting
+   as the owner cannot enforce independent review.
 3. Review RBAC, selectors and the resolved image digest. Keep `disconnect`
    dedicated to the pilot. The service can list every pod and event and read
    every container log in that namespace. It can also read the full
@@ -89,9 +88,10 @@ runtime updates and avoid expanding access to sensitive namespaces.
 
 Commit manifests on a topic branch. Run `task kubernetes:kustomize-build`,
 `task kubernetes:kubeconform` and `task sops:check`. Provide the rendered
-changes, impact, dependencies and a rollback plan with the PR. If no
-authorized fork is available, use `git format-patch --stdout origin/main..HEAD`
-and hand the patch to the owner privately. Keep incident data out of public PRs.
+changes, impact, dependencies and a rollback plan with the PR. Push the
+branch to this repository and open a PR against `main`. If you lack write
+access, use an authorized fork or send the owner a patch privately with
+`git format-patch --stdout origin/main..HEAD`. Keep incident data out of public PRs.
 
 After human review, CI and merge, wait for ArgoCD. Check the child
 Application reports the merged revision (or a verified descendant),
