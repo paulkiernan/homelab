@@ -350,6 +350,36 @@
       ],
     },
     {
+      // Hold Kubernetes on 1.36: Cilium 1.20 and cert-manager 1.21 support up
+      // to Kubernetes 1.36. Support for 1.37 is expected in Cilium 1.21 and
+      // cert-manager 1.22. Renovate proposes those releases, and the next rule
+      // puts a note on their PRs. Once the cluster runs a Cilium and a
+      // cert-manager that support 1.37, delete this rule and the next.
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/siderolabs/kubelet',
+      ],
+      allowedVersions: '/^v1\\.36\\./',
+    },
+    {
+      matchDatasources: [
+        'helm',
+      ],
+      matchDepNames: [
+        'cilium',
+        'cert-manager',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'major',
+      ],
+      prBodyNotes: [
+        'ℹ️ Kubernetes is held on 1.36 in `.github/renovate.json5`, because Cilium 1.20 and cert-manager 1.21 support up to 1.36. Check whether this release supports Kubernetes 1.37 (Cilium is upgraded by hand, from the bootstrap helmfile). Once the cluster runs a Cilium and a cert-manager that both support 1.37, delete the hold and this note, and Renovate will propose Kubernetes 1.37.',
+      ],
+    },
+    {
       matchDatasources: [
         'custom.talos-factory',
       ],
