@@ -75,6 +75,8 @@ task --list
 - `task t3code:pair label=<device>` - One-time pairing link on the tailnet URL for a phone or browser
 - `task t3code:sessions` - List paired devices
 - `task t3code:logs` - Follow the T3 Code server's logs
+- `task t3code:check-app -- home [--preview]` - Check the deployed Home UI over HTTPS from T3 or open its local GET/HEAD preview after sync
+- `task t3code:check-app-test` - Test the app routing rules and preview offline
 - `task t3code:diagnostics-test` - Run offline MCP tests without credentials
 - `task t3code:review-sites` - Compare committed public-site manifests to fetched `origin/main` and test the rollout policy
 - `task t3code:diagnostics-status -- <app> [merge-sha]` - Check live revision and rollout from T3 without an admin credential
