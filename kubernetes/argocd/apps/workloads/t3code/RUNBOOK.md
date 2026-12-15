@@ -32,14 +32,15 @@ Keep deployment authority and administrative credentials outside this pod.
 - **Network.** In the `agents` namespace everything is denied unless a policy
   allows it:
   - Inbound: only the Tailscale operator's proxy for this namespace, on port 3773.
-  - Outbound: CoreDNS, the public internet and the diagnostics service over mutual TLS on TCP 8443.
+  - Outbound: CoreDNS, the public internet, the diagnostics service over mutual
+    TLS on TCP 8443 and [approved app proxies](#checking-deployed-apps) on TCP 443.
   - Denied outbound: 10/8, 172.16/12, 192.168/16 (LAN, NAS, nodes, router),
     100.64/10 (the tailnet) and 169.254/16. Other pods and Services remain blocked.
-  - `manifests/networkpolicy.yaml` has a commented allowlist for opening
-    single home services later.
+  - `manifests/app-checks.yaml` limits app traffic on both the T3 pod and
+    the operator's egress proxy pods.
 - **Remote access.** The operator's Ingress is used, not a Tailscale sidecar.
-  The pod needs no auth key, no `NET_ADMIN`, no `/dev/net/tun` and no egress
-  to Tailscale. That makes **zero Tailscale exceptions** to the rules above.
+  The operator also runs a separate proxy for each approved outbound app.
+  The T3 pod needs no auth key, `NET_ADMIN` or `/dev/net/tun`.
 - **T3's managed policy** (`images/t3code/policy.json`, root-owned
   `/etc/t3code/policy.json`):
   - Locks T3 Connect off and turns telemetry off.
@@ -331,6 +332,56 @@ per thread from the composer (`mod+shift+a`).
   local images, but only in Full access threads.
 - A virtual desktop with screen recording is phase 2 (not built yet).
 
+## Checking deployed apps
+
+After ArgoCD syncs, run these from the homelab checkout in T3.
+
+```sh
+task t3code:check-app -- home            # GET / over HTTPS, expect 2xx
+task t3code:check-app -- home --preview  # also print a temporary loopback URL
+```
+
+Open the printed URL in T3's server browser. Stop the command with Ctrl-C
+when done. The bridge accepts GET and HEAD and strips cookies and credentials.
+It works for Home's same-origin assets and APIs. Logins, redirects, WebSockets
+and the POST refresh button need a normal tailnet browser. The check verifies
+the deployed page responds. It cannot confirm an ArgoCD revision or replica count.
+
+[Tailscale's standalone egress proxy](https://tailscale.com/docs/kubernetes-operator/egress)
+resolves Home on the tailnet. Cluster DNS resolves the proxy's Service. Both
+the command and preview preserve Home's HTTP Host and TLS server name and
+verify the certificate. Direct MagicDNS lookup inside T3 remains unavailable.
+For a specific endpoint, use the same routing with curl.
+
+```sh
+curl -fsS --max-time 20 \
+  --connect-to home.border-enigmatic.ts.net:443:t3-home.tailscale.svc.cluster.local:443 \
+  https://home.border-enigmatic.ts.net/healthz
+```
+
+**Scope.** All processes in T3 can reach the approved destination on TCP 443.
+NetworkPolicy cannot filter encrypted HTTP methods. Only add apps whose
+entire HTTPS endpoint is appropriate for this pod. Keep admin services out
+of the list. The operator uses its configured proxy identity. Its tailnet
+policy must permit the egress device to reach the target on TCP 443. Those
+grants are managed outside this repo.
+
+**Register another test deployment** in a reviewed PR.
+
+1. In `manifests/app-checks.yaml`, copy the ExternalName Service with a
+   unique `t3-<app>` name and the test deployment's full MagicDNS hostname.
+   Add the Service name to both policies' `values` lists in the same order.
+2. Add its exact name to a copy of the Service rule in `application.yaml`.
+   ArgoCD must leave the operator-managed `/spec/externalName` field alone.
+3. Run `task t3code:check-app-test` and the repository's manifest checks.
+   After sync run `task t3code:check-app -- <app>`. Changes require no T3 restart.
+
+If resolution fails, check the Service and generated proxy from an admin
+workstation. The placeholder should become a headless Service name. For timeouts,
+check that the operator pod labels still match both policies and that tailnet
+grants permit the connection. For TLS errors, check the target Ingress and
+certificate. Preserve verification. Revert the registration to withdraw access.
+
 ## Validation tools
 
 From a checkout in T3, run `task --list`. Task, Kustomize, kubeconform,
@@ -566,5 +617,5 @@ render.
 | `ImagePullBackOff` | Has the image workflow pushed the tag? Is `ghcr-pull-secret.sops.yaml` the real secret with `namespace: agents`? |
 | A provider shows unavailable after a restart | Its readiness check timed out. Uncomment `T3CODE_CLAUDE_PROBE_TIMEOUT_MS` / `T3CODE_PI_PROBE_TIMEOUT_MS` in the Deployment |
 | Browser tabs don't open | In `task t3code:shell`, `t3 browser setup` reports anything missing; it can't install as non-root, so fix it in the Dockerfile |
-| An agent can't reach a home service | Expected: add the address and port to the allowlist in `manifests/networkpolicy.yaml` |
+| An agent can't reach a home service | See [Checking deployed apps](#checking-deployed-apps) for reviewed HTTPS targets |
 | `KubeJobFailed` for `db-backup` | `kubectl -n agents logs job/<name>`. A failed Job stays until a later one succeeds and history trims it |

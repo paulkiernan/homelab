@@ -93,14 +93,17 @@ data:
           {{- if match "^HomelabArgoCD" $a.Labels.alertname }}{{ $ns = "argocd" }}{{ end -}}
           {{- if match "^HomelabArgoCD" $a.Labels.alertname }} · [Affected apps]({{ $a.DashboardURL }}&viewPanel=6{{ template "homelab.filters" .CommonLabels }}){{ end -}}
           {{- if $ns -}}
-            {{- $selector := printf "namespace=%q" $ns -}}
-            {{- if match "^HomelabArgoCD" $a.Labels.alertname }}{{ $selector = `namespace="argocd"` }}
-            {{- else if eq $a.Labels.alertname "HomelabPrometheusUnavailable" }}{{ $selector = `namespace="monitoring",pod=~"prometheus-server-.*"` }}
-            {{- else if .CommonLabels.job_name }}{{ $selector = printf "%s,pod=~%q" $selector (printf "%s-.*" .CommonLabels.job_name) }}
-            {{- else if .CommonLabels.cronjob }}{{ $selector = printf "%s,pod=~%q" $selector (printf "%s-.*" .CommonLabels.cronjob) }}
-            {{- else if .CommonLabels.pod }}{{ $selector = printf "%s,pod=%q" $selector .CommonLabels.pod }}{{ end -}}
+            {{- /* Alloy stores pod as structured metadata. Filter it after selecting the namespace. */ -}}
+            {{- $expr := printf "{namespace=%q}" $ns -}}
+            {{- if eq $a.Labels.alertname "HomelabPrometheusUnavailable" }}{{ $expr = `{namespace="monitoring"} | pod=~"prometheus-server-.*"` }}
+            {{- else if not (match "^HomelabArgoCD" $a.Labels.alertname) -}}
+              {{- if or .CommonLabels.job_name .CommonLabels.cronjob -}}
+                {{- $job := reReplaceAll "[.]" "[.]" (or .CommonLabels.job_name .CommonLabels.cronjob) -}}
+                {{- $expr = printf "%s | pod=~%q" $expr (printf "%s-.*" $job) -}}
+              {{- else if .CommonLabels.pod }}{{ $expr = printf "%s | pod=%q" $expr .CommonLabels.pod }}{{ end -}}
+            {{- end -}}
             {{- $to := "now" }}{{ if not .Alerts.Firing }}{{ $to = printf "%d" $a.EndsAt.UnixMilli }}{{ end -}}
-            {{- $panes := printf `{"lab":{"datasource":"local-loki","queries":[{"refId":"A","datasource":{"uid":"local-loki","type":"loki"},"expr":%q}],"range":{"from":"%d","to":"%s"}}}` (printf "{%s}" $selector) ($a.StartsAt.Add -3600000000000).UnixMilli $to -}}
+            {{- $panes := printf `{"lab":{"datasource":"local-loki","queries":[{"refId":"A","datasource":{"uid":"local-loki","type":"loki"},"expr":%q}],"range":{"from":"%d","to":"%s"}}}` $expr ($a.StartsAt.Add -3600000000000).UnixMilli $to -}}
             {{- printf " · [Logs](%s/explore?orgId=1&schemaVersion=1&panes=%s)" (reReplaceAll "/$" "" .ExternalURL) (urlquery $panes) }}
           {{- else if and .Alerts.Firing (match "^HomelabNodeDiskSpaceHigh" $a.Labels.alertname) }} · [Free bytes]({{ reReplaceAll "/$" "" .ExternalURL }}/d/homelab-storage/_?viewPanel=7&from=now-6h&to=now{{ template "homelab.filters" .CommonLabels }}) · [Blocks and WAL]({{ reReplaceAll "/$" "" .ExternalURL }}/d/homelab-monitoring/_?from=now-6h&to=now)
           {{- end }}
