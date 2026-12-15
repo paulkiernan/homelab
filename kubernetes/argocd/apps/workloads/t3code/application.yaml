@@ -18,9 +18,18 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: agents
+  # Tailscale assigns the generated proxy's DNS name after creation.
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      namespace: tailscale
+      name: t3-home
+      jsonPointers:
+        - /spec/externalName
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - RespectIgnoreDifferences=true
