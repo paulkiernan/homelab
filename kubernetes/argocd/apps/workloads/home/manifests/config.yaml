@@ -34,8 +34,8 @@ fishing_spots:
     ndbc_buoy: "46026"        # San Francisco offshore wave buoy
     tide_station: "9414275"   # Ocean Beach, outer coast
   - name: "Timber Cove (Sonoma)"
-    lat: 38.5366
-    lon: -123.0247
+    lat: 38.529635
+    lon: -123.271119
     ndbc_buoy: "46013"        # Bodega Bay offshore wave buoy
     tide_station: "9416024"   # Fort Ross
 
