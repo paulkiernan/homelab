@@ -37,14 +37,33 @@ python3 generate-assets.py --check
 
 ```sh
 kubectl -n argocd get application local-monitoring
-kubectl -n monitoring get pods -l app.kubernetes.io/instance=grafana
+kubectl -n monitoring get pods -l app.kubernetes.io/instance=grafana -o wide
 kubectl -n monitoring get deployment grafana grafana-image-renderer
 ```
 
-From Grafana, share a rendered image of the filesystem panel in
-**Homelab / Capacity**. For the full path, inspect a real alert transition.
+Check that the renderer is Ready on `k8s-worker-05`. Only that worker is
+eligible. If the pod is Pending, check node readiness and available CPU and
+memory requests. Text alerts and dashboard links still work without it.
+
+From a signed-in Grafana tab, open the following path on the same host.
+The request uses the alert capture deadline and sends nothing to Discord.
+
+```text
+/render/d-solo/homelab-capacity/_?orgId=1&panelId=4&width=1000&height=500&from=now-6h&to=now&timeout=24
+```
+
+Expect a populated **Node filesystem used** PNG within 24 seconds.
+For the full path, inspect a new alert transition in Discord.
 The generic test notification has no linked panel. In the template preview,
 check a single firing alert, several pods, a mixed group and a recovery.
+
+### Example attachment
+
+This PNG came from Grafana's Discord notifier in a local test using synthetic
+filesystem metrics. The receiver captured the multipart request on loopback.
+Look for a plotted data series, a legend and the threshold lines.
+
+![Synthetic filesystem usage rising through the 75% warning threshold](docs/discord-attachment.png)
 
 ## Missing attachments
 
