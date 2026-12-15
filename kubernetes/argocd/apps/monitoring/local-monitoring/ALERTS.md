@@ -53,14 +53,25 @@ sends text if image capture fails. Check the original firing time, as a
 repeat notification can reuse the original result.
 
 In Grafana Explore, select local Loki and include a minute before and after
-the firing time. This query only prints status and duration. Avoid sharing
-raw logs because failed requests can include render keys or webhook URLs.
+the original firing time. Check the log rows even if the volume graph is
+empty. Alloy keeps `namespace` and `container` indexed and moves `pod` into
+structured metadata. For a specific pod use `{namespace="monitoring"} | pod="..."`.
+
+This query prints only selected failure messages or HTTP status and duration.
+Share only the formatted lines. Expanded log details can contain credentials.
 
 ```logql
-{namespace="monitoring",pod=~"grafana-image-renderer-.*"}
-  |= "request complete" |= "/render?"
-  | regexp `status=(?P<code>[0-9]+).*duration=(?P<elapsed>[^ ]+)`
-  | line_format `HTTP {{.code}} in {{.elapsed}}`
+{namespace="monitoring",container=~"grafana|grafana-image-renderer"}
+  | regexp `(?P<event>Failed to take an image|Skip taking image|Rendering timed out|Failed to render image|Failed to send request|failed to create an attachment|image not found in database|failed to render)|/render[?].* status=(?P<code>[0-9]{3}) .*duration=(?P<took>[0-9.msµhn]+)`
+  | event!="" or code!=""
+  | line_format `{{.event}}{{.code}} {{.took}}`
+```
+
+If no lines match, check for log traffic in the same window with an instant
+query. This returns counts without exposing log contents.
+
+```logql
+sum by (container) (count_over_time({namespace="monitoring",container=~"grafana|grafana-image-renderer"}[10m]))
 ```
 
 - **408 near the deadline** means the renderer ran out of time. Check CPU
