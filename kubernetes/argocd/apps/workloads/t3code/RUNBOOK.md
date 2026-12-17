@@ -1,7 +1,7 @@
 # T3 Code runbook
 
 [T3 Code](https://github.com/pingdotgg/t3code) runs here as an always-on server.
-Claude Code, Pi and oh-my-pi (omp) run inside it. You drive them from the T3
+Claude Code and Pi run inside it. You drive them from the T3
 phone app, the T3 desktop app, or a browser at
 **<https://t3.border-enigmatic.ts.net>**. That address works on the tailnet only.
 
@@ -64,8 +64,8 @@ Keep deployment authority and administrative credentials outside this pod.
    host mounts, like every block-storage CSI driver. It runs in its own
    namespace, `synology-csi`, not next to the agents.
 
-Agents can read everything in `/home/agent`, including your Claude, Pi,
-omp and gh logins. The diagnostics certificate is mounted separately at
+Agents can read everything in `/home/agent`, including your Claude, Pi
+and gh logins. The diagnostics certificate is mounted separately at
 `/run/homelab-mcp`. Scope the GitHub token to the repos you want agents touching.
 
 ## Sizing
@@ -259,20 +259,6 @@ pi              # then /login, choose a provider (Anthropic for your Claude plan
 The login lands in `~/.pi/agent/auth.json`. Then enable **Pi** in T3's
 **Settings → Providers**.
 
-### oh-my-pi (omp)
-
-```sh
-omp             # then /login, choose a provider, then exit
-```
-
-omp keeps logins and settings in `~/.omp/agent/agent.db`. T3 drives omp over
-ACP. Pointing T3's Pi provider at omp is not supported. To add it, go to
-**Settings → Providers → Add provider → Show more → Local ACP command**:
-
-- **Executable**: `omp`
-- **Arguments**: `acp`, one row
-- **Name**: `oh-my-pi`
-
 ### Pair your phone and laptop
 
 Your phone and laptop must be on the tailnet, with the Tailscale app
@@ -303,7 +289,7 @@ off. Check the app for threads waiting on you.
 | Mode | What it does | Use it for |
 | --- | --- | --- |
 | Supervised | Asks before commands and file changes | Something sensitive you want to watch step by step |
-| Auto-accept edits | Edits go through; commands still ask | **Pi and omp threads** (recommended) |
+| Auto-accept edits | Edits go through; commands still ask | **Pi threads** (recommended) |
 | **Auto** | Claude's own review approves routine actions and asks about risky ones | **Claude threads: the default** (set by the managed policy) |
 | Full access | No prompts | Throwaway repos only |
 
@@ -311,9 +297,6 @@ off. Check the app for threads waiting on you.
   every command until you happen to open the app. Auto keeps work moving and
   still stops for anything Claude's review flags.
 - **Pi: Auto-accept edits.** Pi has no Auto; picking it behaves as Supervised.
-- **omp: Auto-accept edits, and switch it per thread.** For ACP agents, T3
-  answers approvals itself, so Auto approves *everything*, the same as Full
-  access. New threads default to Auto, so lower omp threads by hand.
 - To make Full access impossible, add `"maxRuntimeMode": "auto"` under
   `limits` in `images/t3code/policy.json` and rebuild. Note that this still
   lets ACP agents run unprompted in Auto.
@@ -407,7 +390,7 @@ button for this server.** Any provider update it installs lands in
      `apps/server/src/preview/PreviewBrowser.ts` at the release tag (`linux64`
      entry). If you forget the Chrome pair, nothing breaks: T3 downloads its
      own copy to the PVC the first time a tab opens.
-   - **Claude Code, Pi, omp or gh**: bump the version and `IMAGE_REVISION`.
+   - **Claude Code, Pi or gh**: bump the version and `IMAGE_REVISION`.
    - **Validation tools**: match CI and `.tool-versions` where possible.
      Verify the Linux amd64 asset checksums in `images/t3code/install-validation.sh`
      against upstream releases. Check the CPython wheel hashes in
@@ -425,7 +408,7 @@ Bumping the tag in the same PR as the Dockerfile also works. T3 is then down
 from the sync until the push lands (about 10 minutes, `ImagePullBackOff`).
 
 Check after an upgrade: `task t3code:logs`, then in `task t3code:shell` run
-`t3 --version; claude --version; pi --version; omp --version`.
+`t3 --version; claude --version; pi --version; gh --version`.
 
 ## Backup and restore
 
@@ -438,7 +421,8 @@ Every night at 05:25 UTC, the `db-backup` CronJob writes
 - `home/`: the rest of `/home/agent`. Files unchanged since the night before
   are hard links, so a snapshot only costs its changes.
 - **Not included**: login tokens (`~/.claude/.credentials.json`, gh's
-  `hosts.yml`, `~/.pi/agent/auth.json`, omp's `agent.db` with its settings,
+  `hosts.yml`, `~/.pi/agent/auth.json`, legacy agent login databases,
+  CodeBurn pairing state,
   `~/.ssh`, `~/.git-credentials`, T3's `userdata/secrets/`). Also excluded is
   everything rebuildable: `node_modules`, virtualenvs, caches, `.next`,
   `.turbo`, T3's `tools/` (ACP agents, Chrome) and logs.
@@ -547,11 +531,10 @@ copy it out. You can also give an agent the contents.
 | The GitHub token | Revoke it at GitHub → Settings → Developer settings → Fine-grained tokens. Then put a new one in `github-token.sops.yaml` and push. The pod reads `GH_TOKEN` at start, so restart it with `kubectl -n agents delete pod -l app=t3code` (the Deployment replaces it) |
 | Claude | `task t3code:shell`, then `claude auth logout`. Also end the session from your claude.ai account settings if the pod might be compromised |
 | Pi | `pi`, then `/logout`, or delete `~/.pi/agent/auth.json` |
-| omp | `omp`, then `/logout` |
 | A Console API key | Revoke it in the Anthropic Console, then remove it from `anthropic-console.sops.yaml` |
 
 If you suspect the pod itself was abused, revoke the upstream credentials
-first (GitHub token, claude.ai session, Pi/omp providers). Logging out inside
+first (GitHub token, claude.ai session, Pi providers). Logging out inside
 the pod doesn't help if a copy of a token already left it.
 
 ## A Console API key

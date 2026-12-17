@@ -28,7 +28,7 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 
 - **Immich**: Photo management and backup server
 - **Media** (`workloads/media`): qBittorrent, Radarr, Sonarr, Prowlarr and Jellyfin on the NAS `media` share; arr-config keeps the arrs' settings in git
-- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code, Pi, oh-my-pi) at <https://t3.border-enigmatic.ts.net>, tailnet only; image built from `images/t3code`; setup and operations in its RUNBOOK.md
+- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code and Pi) at <https://t3.border-enigmatic.ts.net>, tailnet only; image built from `images/t3code`; setup and operations in its RUNBOOK.md
 - **Personal websites**: disconnect, paulynomial-index, gibson, taqueria-bonjour
 - **Dashboard**: Hajimari
 
