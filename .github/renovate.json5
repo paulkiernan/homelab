@@ -416,7 +416,6 @@
       ],
       matchPackageNames: [
         'pingdotgg/t3code',
-        'can1357/oh-my-pi',
         'cli/cli',
       ],
       extractVersion: '^v(?<version>.+)$',
