@@ -49,10 +49,10 @@ From a signed-in Grafana tab, open the following path on the same host.
 The request uses the alert capture deadline and sends nothing to Discord.
 
 ```text
-/render/d-solo/homelab-capacity/_?orgId=1&panelId=4&width=1000&height=500&from=now-6h&to=now&timeout=24
+/render/d-solo/homelab-capacity/_?orgId=1&panelId=4&width=1000&height=500&from=now-6h&to=now&timeout=50
 ```
 
-Expect a populated **Node filesystem used** PNG within 24 seconds.
+Expect a populated **Node filesystem used** PNG within 50 seconds.
 For the full path, inspect a new alert transition in Discord.
 The generic test notification has no linked panel. In the template preview,
 check a single firing alert, several pods, a mixed group and a recovery.
@@ -98,13 +98,17 @@ sum by (container) (count_over_time({namespace="monitoring",container=~"grafana|
   includes queueing and page navigation before readiness polling starts.
 - **401** warrants checking that both deployments consume the same
   `local-monitoring-renderer` Secret.
+- **A PNG that shows only "Loading ..."** means the renderer captured the
+  solo-panel page before the dashboard loaded. The renderer's readiness
+  give-ups fired before the page finished. Check the `BROWSER_READINESS_*`
+  values against the readiness timeout and Grafana's `capture_timeout`.
 - **200** means the renderer responded. Check Grafana image storage and
   notifier errors for the same transition before tuning timeouts.
 - **No matching logs** can mean a missing log stream, a cached result or a
   failure before the renderer. Check Grafana's capture settings, renderer
   endpoints and the Grafana container logs on a trusted workstation.
 
-Grafana allows one capture at a time. The 24-second capture deadline and
+Grafana allows one capture at a time. The 50-second capture deadline and
 the 30-second notification group wait can add together on a failed render.
 
 To stop capture while keeping alerts and links, set
