@@ -551,7 +551,7 @@ spec:
             # Pin the browser and renderer together. Renovate tracks this tag.
             image:
               repository: grafana/grafana-image-renderer
-              tag: v5.12.14
+              tag: v5.12.15
               pullPolicy: IfNotPresent
             env:
               # Chromium cannot use its own sandbox here: the chart's container
