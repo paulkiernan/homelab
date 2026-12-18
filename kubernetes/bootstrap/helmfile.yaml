@@ -24,7 +24,7 @@ releases:
   - name: coredns
     namespace: kube-system
     chart: coredns/coredns
-    version: 1.50.8
+    version: 1.50.9
     values:
       - ./values/coredns.yaml
     needs:
