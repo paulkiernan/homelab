@@ -8,7 +8,7 @@ clusterEndpoint: https://192.168.1.200:6443
 # Renovate reads talosVersion against factory.talos.dev (talosFactory preset).
 talosVersion: v1.14.8
 # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
-kubernetesVersion: v1.36.8
+kubernetesVersion: v1.37.4
 # The Talos secrets bundle (talosctl gen secrets), SOPS-encrypted. topf
 # decrypts it in memory.
 secretsPath: secrets.sops.yaml
