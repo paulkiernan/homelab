@@ -64,7 +64,7 @@ spec:
                       - k8s-worker-04
       containers:
         - name: prowlarr
-          image: lscr.io/linuxserver/prowlarr:3.1.0
+          image: lscr.io/linuxserver/prowlarr:3.2.1
           imagePullPolicy: IfNotPresent
           env:
             # Same ids the NAS squashes NFS clients to (see qbittorrent-deployment.yaml).
