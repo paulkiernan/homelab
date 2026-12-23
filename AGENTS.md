@@ -15,6 +15,8 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 - **GitOps**: Managed via ArgoCD with automatic synchronization
 - **Key Infrastructure**:
   - **Ingress**: Traefik with Tailscale integration
+  - **Cluster core**: Cilium, CoreDNS, kubelet-csr-approver and Spegel (`kube-system`), deployed by ArgoCD like everything else.
+    `kubernetes/bootstrap/helmfile.yaml.gotmpl` installs them only on a new cluster, and reads their versions from the ArgoCD Applications
   - **Networking**: MetalLB (LoadBalancer), Cloudflared, External-DNS
   - **Storage**: NFS subdir external provisioner (`nas-nfs`, default);
     Synology CSI (`synology-iscsi`, an iSCSI LUN per PVC on the NAS, ReadWriteOnce, for SQLite/git-heavy workloads; only k8s-leader-01 and k8s-worker-05 have the iscsi-tools Talos extension so far);

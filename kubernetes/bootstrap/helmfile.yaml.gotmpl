@@ -44,7 +44,7 @@ releases:
   - name: spegel
     namespace: kube-system
     chart: oci://ghcr.io/spegel-org/helm-charts/spegel
-    version: 0.8.3
+    version: {{ (index (readFile "../argocd/apps/infrastructure/spegel/application.yaml" | fromYaml).spec.sources 0).targetRevision }}
     values:
       - ./values/spegel.yaml
     needs:
