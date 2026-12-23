@@ -21,11 +21,11 @@ FROM node:24.24.0-trixie-slim AS base
 # in one PR a week (.github/renovate.json5).
 # renovate: datasource=github-releases depName=pingdotgg/t3code
 ARG T3CODE_VERSION=0.1.15
-ARG IMAGE_REVISION=4
+ARG IMAGE_REVISION=5
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.346
 # renovate: datasource=npm depName=@earendil-works/pi-coding-agent
-ARG PI_VERSION=1.10.0
+ARG PI_VERSION=1.11.0
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.107.0
 # Each T3 release pins one chrome-headless-shell: VERSION and the linux64
