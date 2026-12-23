@@ -73,7 +73,7 @@ spec:
                 containers:
                   main:
                     image:
-                      tag: v3.4.2
+                      tag: v3.4.3
                     resources:
                       requests:
                         cpu: 500m
@@ -139,7 +139,7 @@ spec:
                 containers:
                   main:
                     image:
-                      tag: v3.4.2
+                      tag: v3.4.3
                     resources:
                       requests:
                         cpu: 500m
