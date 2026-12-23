@@ -108,7 +108,7 @@ sum by (container) (count_over_time({namespace="monitoring",container=~"grafana|
   failure before the renderer. Check Grafana's capture settings, renderer
   endpoints and the Grafana container logs on a trusted workstation.
 
-Grafana allows one capture at a time. The 50-second capture deadline and
+Grafana allows one capture at a time. The 30-second capture deadline (Grafana's maximum) and
 the 30-second notification group wait can add together on a failed render.
 
 To stop capture while keeping alerts and links, set
