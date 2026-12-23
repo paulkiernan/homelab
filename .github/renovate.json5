@@ -329,6 +329,23 @@
       allowedVersions: '!/^v0\\.95\\.1$/',
     },
 
+    // Cluster networking
+    {
+      // Argo CD deploys these as soon as they merge. A bad CNI or DNS release
+      // takes down the whole cluster, Argo CD included, so a human merges them.
+      matchDatasources: [
+        'helm',
+      ],
+      matchDepNames: [
+        'cilium',
+        'coredns',
+      ],
+      automerge: false,
+      prBodyNotes: [
+        '⚠️ Merging deploys this to the cluster network straight away. Read the upgrade notes first.',
+      ],
+    },
+
     // Talos and Kubernetes
     {
       // talosVersion (from factory.talos.dev) and kubernetesVersion (from its

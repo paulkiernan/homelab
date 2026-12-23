@@ -1,4 +1,7 @@
 ---
+# Only for bootstrapping a new cluster (task talos:bootstrap). Argo CD needs a
+# CNI and DNS before it can run, so these are installed first and Argo CD then
+# takes them over. Versions come from the Argo CD Applications: change them there.
 helmDefaults:
   wait: true
   waitForJobs: true
@@ -24,7 +27,7 @@ releases:
   - name: coredns
     namespace: kube-system
     chart: coredns/coredns
-    version: 1.50.10
+    version: {{ (index (readFile "../argocd/apps/infrastructure/coredns/application.yaml" | fromYaml).spec.sources 0).targetRevision }}
     values:
       - ./values/coredns.yaml
     needs:
@@ -32,7 +35,7 @@ releases:
   - name: kubelet-csr-approver
     namespace: kube-system
     chart: postfinance/kubelet-csr-approver
-    version: 1.2.16
+    version: {{ (index (readFile "../argocd/apps/infrastructure/kubelet-csr-approver/application.yaml" | fromYaml).spec.sources 0).targetRevision }}
     values:
       - ./values/kubelet-csr-approver.yaml
     needs:

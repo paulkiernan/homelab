@@ -18,7 +18,8 @@ kind: KubeSchedulerConfig
 extraArgs:
   bind-address: 0.0.0.0
 ---
-# Cilium replaces kube-proxy, and CoreDNS comes from the bootstrap helmfile.
+# Cilium replaces kube-proxy, and CoreDNS is an Argo CD app
+# (first installed by the bootstrap helmfile).
 apiVersion: v1alpha1
 kind: KubeProxyConfig
 enabled: false
