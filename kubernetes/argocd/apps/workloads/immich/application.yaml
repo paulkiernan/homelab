@@ -11,7 +11,7 @@ spec:
   sources:
     - repoURL: ghcr.io/immich-app/immich-charts
       chart: immich
-      targetRevision: 0.13.4
+      targetRevision: 0.14.0
       helm:
         # Chart 0.13.0 added a values.schema.json (a declared BREAKING CHANGE)
         # and this app picked it up as 0.13.1 on 2026-07-03. From that moment
