@@ -369,8 +369,12 @@ spec:
               # This deadline includes queueing, Chromium startup, Grafana
               # navigation, queries and PNG encoding. The 30s group_wait
               # starts after capture. Keep a bounded text-only fallback.
+              # It must exceed the renderer's BROWSER_READINESS_TIMEOUT (24s)
+              # plus navigation, or Grafana abandons a capture the renderer
+              # would have finished. 30s is Grafana's maximum: with a higher
+              # value it refuses to start.
               capture: true
-              capture_timeout: 24s
+              capture_timeout: 30s
               # One at a time. Each screenshot is a headless Chromium page load
               # and the renderer is sized for one; the docs also require this to
               # stay at or below rendering's concurrent_render_request_limit
@@ -545,14 +549,10 @@ spec:
             enabled: true
             existingSecret: local-monitoring-renderer
             replicas: 1
-            # Pinned, not `latest` as the chart defaults: Renovate owns the
-            # version here like every other image in this repository, and a
-            # silently-moving renderer is a silently-changing alert image. The
-            # published tag is a multi-arch manifest, so it schedules on the
-            # arm64 workers as happily as on the amd64 leader.
+            # Pin the browser and renderer together. Renovate tracks this tag.
             image:
               repository: grafana/grafana-image-renderer
-              tag: v5.12.14
+              tag: v5.12.15
               pullPolicy: IfNotPresent
             env:
               # Chromium cannot use its own sandbox here: the chart's container
@@ -567,39 +567,38 @@ spec:
               # "Failed to adjust OOM score of renderer ... Permission denied".
               BROWSER_FLAGS: --no-sandbox,--disable-gpu,--disable-dev-shm-usage,--disable-setuid-sandbox,--no-zygote
               BROWSER_FORCE_POLLING_MODE: "true"
-              # Start polling earlier. A fast query can finish before
-              # polling starts, so bound the wait for the first query.
-              # Allow slower panels time to finish their network requests.
+              # Each capture is a cold Chromium profile, so the solo-panel page
+              # can sit on Grafana's "Loading ..." placeholder for several
+              # seconds while it downloads the frontend and fetches the
+              # dashboard. Short give-ups (6s network idle, 3s first query,
+              # 2s DOM) made the renderer screenshot that placeholder and
+              # report success, so Discord got a blank "Loading ..." PNG.
+              # Each give-up below is measured from the start of polling and
+              # stays inside the 24s readiness timeout. 0s disables a give-up:
+              # the renderer then waits on in-flight requests and a stable DOM
+              # until the readiness timeout, and a page that never loads ends
+              # as HTTP 408 (text-only alert) instead of a misleading image.
               BROWSER_READINESS_PRIOR_WAIT: 1s
-              BROWSER_READINESS_TIMEOUT: 12s
-              BROWSER_READINESS_NETWORK_IDLE_TIMEOUT: 6s
-              BROWSER_READINESS_DOM_HASHCODE_TIMEOUT: 2s
-              BROWSER_READINESS_GIVE_UP_ON_FIRST_QUERY: 3s
-              BROWSER_READINESS_GIVE_UP_ON_ALL_QUERIES: 9s
-            # A headless Chromium per render. One render at a time is enough for
-            # alert notifications (max_concurrent_screenshots is 1 to match) and
-            # keeps the ceiling well under what the arm64 workers have spare.
+              BROWSER_READINESS_TIMEOUT: 24s
+              BROWSER_READINESS_NETWORK_IDLE_TIMEOUT: 0s
+              BROWSER_READINESS_DOM_HASHCODE_TIMEOUT: 0s
+              BROWSER_READINESS_GIVE_UP_ON_FIRST_QUERY: 15s
+              BROWSER_READINESS_GIVE_UP_ON_ALL_QUERIES: 20s
+            # Chromium starts cold for each render. Reserve CPU during contention
+            # and account for the browser's working set (~570 MiB in a local
+            # single-panel test). Keep the same burst limits and one capture.
             resources:
               requests:
-                cpu: 50m
-                memory: 256Mi
+                cpu: 500m
+                memory: 640Mi
               limits:
                 cpu: "2"
                 memory: 1Gi
-            # The leader is near its memory ceiling and worker-04 is the small
-            # 3.2Gi node; this is the same placement rule the rest of the stack
-            # uses, minus the volume pinning it has no claim to need.
-            affinity:
-              nodeAffinity:
-                requiredDuringSchedulingIgnoredDuringExecution:
-                  nodeSelectorTerms:
-                    - matchExpressions:
-                        - key: kubernetes.io/hostname
-                          operator: In
-                          values:
-                            - k8s-worker-01
-                            - k8s-worker-02
-                            - k8s-worker-03
+            # The Pi pool hit the capture deadline. Use the amd64 worker where
+            # the pinned browser completed a panel render within that budget.
+            # Only this stateless Deployment moves. Grafana has a local PVC.
+            nodeSelector:
+              kubernetes.io/hostname: k8s-worker-05
           service:
             type: ClusterIP
             port: 80

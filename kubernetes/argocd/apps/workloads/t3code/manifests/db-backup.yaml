@@ -11,7 +11,7 @@
 #                           new space.
 #
 # Left out on purpose:
-#   - Login tokens (Claude, gh, Pi, omp, SSH keys, T3's own secrets). In a
+#   - Login tokens (Claude, gh, Pi, SSH keys, T3's own secrets). In a
 #     backup they would sit in plain text on a share the whole cluster mounts;
 #     logging in again takes a couple of minutes. Restoring without T3's
 #     secrets means pairing devices again.
@@ -94,7 +94,7 @@ spec:
                   subPath: db-backups/t3code
           containers:
             - name: snapshot
-              image: ghcr.io/paulkiernan/t3code:0.1.15-3
+              image: ghcr.io/paulkiernan/t3code:0.1.15-5
               imagePullPolicy: IfNotPresent
               command: [/bin/bash, -c]
               args:
@@ -152,8 +152,9 @@ spec:
                   /.claude/.credentials.json
                   /.config/gh/hosts.yml
                   /.pi/agent/auth.json
-                  # omp keeps its logins and its settings in one database.
-                  /.omp/agent/agent.db*
+                  # Retired providers may leave credential databases on the PVC.
+                  /.*/agent/agent.db*
+                  /.config/codeburn/sharing
                   /.ssh/
                   /.git-credentials
                   /.t3/userdata/secrets/
@@ -166,8 +167,8 @@ spec:
                   /.cache/
                   /.npm/
                   /.bun/
-                  /.omp/cache/
-                  /.omp/agent/cache/
+                  /.*/cache/
+                  /.*/agent/cache/
                   /.t3/tools/
                   /.t3/caches/
                   /.t3/userdata/logs/

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # T3 Code (https://github.com/pingdotgg/t3code) as an always-on server, with the
-# agents it drives: Claude Code, Pi and oh-my-pi. Deployed by
+# agents it drives: Claude Code and Pi. Deployed by
 # kubernetes/argocd/apps/workloads/t3code; its RUNBOOK.md covers building,
 # upgrading and first-run setup.
 #
@@ -21,13 +21,11 @@ FROM node:24.24.0-trixie-slim AS base
 # in one PR a week (.github/renovate.json5).
 # renovate: datasource=github-releases depName=pingdotgg/t3code
 ARG T3CODE_VERSION=0.1.15
-ARG IMAGE_REVISION=3
+ARG IMAGE_REVISION=5
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.346
 # renovate: datasource=npm depName=@earendil-works/pi-coding-agent
-ARG PI_VERSION=1.10.0
-# renovate: datasource=github-releases depName=can1357/oh-my-pi
-ARG OMP_VERSION=19.5.1
+ARG PI_VERSION=1.11.0
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.107.0
 # Each T3 release pins one chrome-headless-shell: VERSION and the linux64
@@ -38,13 +36,13 @@ ARG CHROME_VERSION=158.0.8127.88
 ARG CHROME_SHA256=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
 
 LABEL org.opencontainers.image.source="https://github.com/paulkiernan/homelab" \
-      org.opencontainers.image.description="T3 Code server with Claude Code, Pi and oh-my-pi" \
+      org.opencontainers.image.description="T3 Code server with Claude Code and Pi" \
       org.opencontainers.image.version="${T3CODE_VERSION}-${IMAGE_REVISION}"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Base tools for the agents, plus what this image needs itself: tini to reap
-# the processes agents leave behind, openssl for omp's signature check, and
+# the processes agents leave behind, and
 # rsync and sqlite3 for the nightly backup job, which runs this image too.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -107,13 +105,6 @@ RUN npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE
     && claude --version \
     && pi --version
 
-# oh-my-pi through its installer, which checks the binary against the
-# release's signed manifest. T3 runs it as a Local ACP command (`omp acp`).
-RUN curl -fsSLo /tmp/omp-install.sh https://omp.sh/install \
-    && PI_INSTALL_DIR=/usr/local/bin sh /tmp/omp-install.sh --binary --ref "v${OMP_VERSION}" \
-    && rm /tmp/omp-install.sh \
-    && omp --version
-
 # Headless Chrome for T3's browser panel, visual replies and agent screenshots,
 # laid out the way T3's own installer would (<base-dir>/tools/...). The
 # entrypoint links it into ~/.t3/tools. `t3 browser setup` then installs the
@@ -170,7 +161,7 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/t3code-entrypoint
 # above); this stops it trying on every start.
 # NPM_CONFIG_PREFIX: `npm install -g` by an agent lands in ~/.local on the PVC
 # (the image's /usr/local isn't writable). ~/.local/bin goes last on PATH, so a
-# copy of claude, pi or omp installed there never shadows the pinned ones.
+# copy of claude or pi installed there never shadows the pinned ones.
 ENV HOME=/home/agent \
     DISABLE_AUTOUPDATER=1 \
     NPM_CONFIG_PREFIX=/home/agent/.local \
@@ -186,7 +177,7 @@ RUN export HOME=/tmp/verify \
     && task --version && kustomize version && kubeconform -v && yq --version \
     && sops --version --disable-version-check && actionlint -version && shellcheck --version \
     && yamllint --version && zizmor --version && python3 -I -c 'import yaml' \
-    && claude --version && pi --version && omp --version && gh --version \
+    && claude --version && pi --version && gh --version \
     && /opt/t3-browser/tools/chrome-headless-shell/linux64/*/chrome-headless-shell --version \
     && rm -rf /tmp/verify
 

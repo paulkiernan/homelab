@@ -1,6 +1,6 @@
 ---
 # T3 Code (https://github.com/pingdotgg/t3code): an always-on control plane for
-# coding agents. Claude Code, Pi and oh-my-pi run here, driven from the T3
+# coding agents. Claude Code and Pi run here, driven from the T3
 # phone app, the desktop app or a browser at https://t3.border-enigmatic.ts.net
 # (tailnet only; no LAN or public hostname, and T3's hosted relay is never
 # signed in).

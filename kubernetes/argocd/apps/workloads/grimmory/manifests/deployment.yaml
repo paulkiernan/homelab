@@ -47,7 +47,7 @@ spec:
           command: ['sh', '-c', 'until nc -z mariadb 3306; do echo waiting for mariadb; sleep 2; done;']
       containers:
         - name: booklore
-          image: ghcr.io/grimmory-tools/grimmory:v3.6.0
+          image: ghcr.io/grimmory-tools/grimmory:v3.7.0
           imagePullPolicy: IfNotPresent
           env:
             - name: DATABASE_URL

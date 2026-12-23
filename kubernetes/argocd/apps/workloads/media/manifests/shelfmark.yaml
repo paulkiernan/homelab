@@ -1,5 +1,6 @@
 ---
-# Shelfmark shares the media admin login and delivers ebooks directly to BookDrop.
+# Shelfmark shares the media stack's indexers, download client and admin login,
+# and publishes finished ebooks to Grimmory's BookDrop.
 # Its SQLite databases need local filesystem semantics. The NAS holds both the
 # iSCSI config volume and Grimmory's shared NFS inbox.
 apiVersion: v1
@@ -48,7 +49,7 @@ spec:
         # Builtin auth needs a local admin before the first login. Use the
         # pinned app's user API and keep the cleartext login out of the server.
         - name: seed-admin
-          image: ghcr.io/calibrain/shelfmark:v1.8.0
+          image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
           command: [python, -c]
           args:
             - |
@@ -85,7 +86,7 @@ spec:
               mountPath: /config
       containers:
         - name: shelfmark
-          image: ghcr.io/calibrain/shelfmark:v1.8.0
+          image: ghcr.io/calibrain/shelfmark-lite:v1.8.0
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -112,38 +113,46 @@ spec:
               value: universal
             - name: SHOW_COMBINED_SELECTOR
               value: "false"
-            # Keep Open Library for discovery. Only Anna's Archive supplies files.
+            # Keep Open Library for discovery. Prowlarr's indexers supply files
+            # through qBittorrent's books category.
             - name: DEFAULT_RELEASE_SOURCE
-              value: direct_download
-            - name: DIRECT_DOWNLOAD_ENABLED
-              value: "true"
-            - name: AA_MIRROR_URLS
-              value: https://annas-archive.gl
-            - name: AA_BASE_URL
-              value: auto
-            - name: FAST_SOURCES_DISPLAY
-              value: '[]'
-            - name: SOURCE_PRIORITY
-              value: '[{"id":"aa-slow-nowait","enabled":true},{"id":"aa-slow-wait","enabled":true}]'
-            # Lite persisted its external resolver setting. Use the standard
-            # image's bundled browser, with no separate service or donor key.
-            - name: USING_EXTERNAL_BYPASSER
-              value: "false"
-            # Shelfmark syncs env to /config. Clear the previous connections
-            # on upgrade as well as removing the Kubernetes secret references.
+              value: prowlarr
             - name: PROWLARR_ENABLED
-              value: "false"
+              value: "true"
             - name: PROWLARR_URL
-              value: ""
+              value: http://prowlarr:9696
             - name: PROWLARR_API_KEY
-              value: ""
+              valueFrom:
+                secretKeyRef:
+                  name: prowlarr
+                  key: PROWLARR__AUTH__APIKEY
+            - name: PROWLARR_USE_SEED_PREFERENCES
+              value: "true"
             - name: PROWLARR_TORRENT_CLIENT
-              value: ""
+              value: qbittorrent
+            - name: PROWLARR_TORRENT_ACTION
+              value: keep
             - name: QBITTORRENT_URL
-              value: ""
+              value: http://qbittorrent:8080
             - name: QBITTORRENT_USERNAME
-              value: ""
+              valueFrom:
+                secretKeyRef:
+                  name: qbittorrent
+                  key: WEBUI_USERNAME
             - name: QBITTORRENT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qbittorrent
+                  key: WEBUI_PASSWORD
+            - name: QBITTORRENT_CATEGORY
+              value: books
+            - name: HARDLINK_TORRENTS
+              value: "false"
+            # Shelfmark syncs env to /config. Turn Anna's Archive off and clear
+            # the mirror saved by the previous deployment.
+            - name: DIRECT_DOWNLOAD_ENABLED
+              value: "false"
+            - name: AA_MIRROR_URLS
               value: ""
             # Keep other release plugins off even if enabled in saved settings.
             - name: JACKETT_ENABLED
@@ -189,22 +198,20 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 512Mi
+              memory: 256Mi
             limits:
-              memory: 2Gi
+              memory: 1Gi
           volumeMounts:
             - name: config
               mountPath: /config
-            - name: chromium-shm
-              mountPath: /dev/shm
+            - name: media
+              mountPath: /media/torrents/books
+              subPath: torrents/books
+              readOnly: true
             - name: media
               mountPath: /books
               subPath: shelfmark
       volumes:
-        - name: chromium-shm
-          emptyDir:
-            medium: Memory
-            sizeLimit: 512Mi
         - name: config
           persistentVolumeClaim:
             claimName: shelfmark-config

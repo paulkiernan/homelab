@@ -37,14 +37,33 @@ python3 generate-assets.py --check
 
 ```sh
 kubectl -n argocd get application local-monitoring
-kubectl -n monitoring get pods -l app.kubernetes.io/instance=grafana
+kubectl -n monitoring get pods -l app.kubernetes.io/instance=grafana -o wide
 kubectl -n monitoring get deployment grafana grafana-image-renderer
 ```
 
-From Grafana, share a rendered image of the filesystem panel in
-**Homelab / Capacity**. For the full path, inspect a real alert transition.
+Check that the renderer is Ready on `k8s-worker-05`. Only that worker is
+eligible. If the pod is Pending, check node readiness and available CPU and
+memory requests. Text alerts and dashboard links still work without it.
+
+From a signed-in Grafana tab, open the following path on the same host.
+The request uses the alert capture deadline and sends nothing to Discord.
+
+```text
+/render/d-solo/homelab-capacity/_?orgId=1&panelId=4&width=1000&height=500&from=now-6h&to=now&timeout=50
+```
+
+Expect a populated **Node filesystem used** PNG within 50 seconds.
+For the full path, inspect a new alert transition in Discord.
 The generic test notification has no linked panel. In the template preview,
 check a single firing alert, several pods, a mixed group and a recovery.
+
+### Example attachment
+
+This PNG came from Grafana's Discord notifier in a local test using synthetic
+filesystem metrics. The receiver captured the multipart request on loopback.
+Look for a plotted data series, a legend and the threshold lines.
+
+![Synthetic filesystem usage rising through the 75% warning threshold](docs/discord-attachment.png)
 
 ## Missing attachments
 
@@ -79,13 +98,17 @@ sum by (container) (count_over_time({namespace="monitoring",container=~"grafana|
   includes queueing and page navigation before readiness polling starts.
 - **401** warrants checking that both deployments consume the same
   `local-monitoring-renderer` Secret.
+- **A PNG that shows only "Loading ..."** means the renderer captured the
+  solo-panel page before the dashboard loaded. The renderer's readiness
+  give-ups fired before the page finished. Check the `BROWSER_READINESS_*`
+  values against the readiness timeout and Grafana's `capture_timeout`.
 - **200** means the renderer responded. Check Grafana image storage and
   notifier errors for the same transition before tuning timeouts.
 - **No matching logs** can mean a missing log stream, a cached result or a
   failure before the renderer. Check Grafana's capture settings, renderer
   endpoints and the Grafana container logs on a trusted workstation.
 
-Grafana allows one capture at a time. The 24-second capture deadline and
+Grafana allows one capture at a time. The 30-second capture deadline (Grafana's maximum) and
 the 30-second notification group wait can add together on a failed render.
 
 To stop capture while keeping alerts and links, set
