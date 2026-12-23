@@ -21,7 +21,7 @@ releases:
   - name: cilium
     namespace: kube-system
     chart: cilium/cilium
-    version: 1.20.6
+    version: {{ (index (readFile "../argocd/apps/infrastructure/cilium/application.yaml" | fromYaml).spec.sources 0).targetRevision }}
     values:
       - ./values/cilium.yaml
   - name: coredns
