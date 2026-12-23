@@ -10,7 +10,7 @@ vars:
   TALOS_DIR: "{{.KUBERNETES_DIR}}/bootstrap/talos"
   TOPF_CONFIG_FILE: "{{.TALOS_DIR}}/topf.yaml"
   TALOSCONFIG_FILE: "{{.TALOS_DIR}}/clusterconfig/talosconfig"
-  HELMFILE_FILE: "{{.KUBERNETES_DIR}}/bootstrap/helmfile.yaml"
+  HELMFILE_FILE: "{{.KUBERNETES_DIR}}/bootstrap/helmfile.yaml.gotmpl"
   CONTROLLER: 192.168.1.200
 
 env:
