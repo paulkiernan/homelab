@@ -41,6 +41,18 @@
   },
   customManagers: [
     {
+      // The restore Job and first-deploy steps in the T3 runbook name the
+      // deployed image, so they move with the manifests.
+      customType: 'regex',
+      managerFilePatterns: [
+        '/kubernetes/argocd/apps/workloads/t3code/RUNBOOK\\.md$/',
+      ],
+      matchStrings: [
+        '(?<depName>ghcr\\.io/paulkiernan/t3code):(?<currentValue>\\d+\\.\\d+\\.\\d+-\\d+)',
+      ],
+      datasourceTemplate: 'docker',
+    },
+    {
       // Images set as repository/tag pairs in Helm values inside Argo CD
       // Applications (e.g. cloudflared, grafana-image-renderer) are invisible
       // to the argocd and kubernetes managers.
@@ -107,7 +119,7 @@
   packageRules: [
     {
       // Most first-party packages are private and maintained by the app repos.
-      // The two public disconnect images opt back in below.
+      // The two public disconnect images and T3 Code opt back in below.
       matchDatasources: [
         'docker',
       ],
@@ -205,6 +217,8 @@
       // Renovate releases several times a day, so take its own updates in
       // one automerged PR a week. The workflow pins the version
       // (renovate-version), which the renovate-config CI job also uses.
+      // All of Monday, because GitHub drops many scheduled runs: the old
+      // six-hour window went by without one two weeks running.
       matchDatasources: [
         'docker',
       ],
@@ -217,7 +231,7 @@
       ],
       automerge: true,
       schedule: [
-        '* 0-5 * * 1',
+        '* * * * 1',
       ],
     },
     {
@@ -410,20 +424,23 @@
     // T3 Code
     {
       // T3 Code base image, annotated release pins and Python wheels,
-      // in one PR a week. The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>
+      // in one PR a week (T3 itself has its own rule below). The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>
       // and the image workflow refuses to overwrite a published tag, so each
       // of these PRs needs a hand edit before it can merge.
       matchFileNames: [
         'images/t3code/Dockerfile',
         'images/t3code/requirements.txt',
       ],
+      matchPackageNames: [
+        '!pingdotgg/t3code',
+      ],
       groupName: 't3code image',
       schedule: [
-        '* 0-5 * * 1',
+        '* * * * 1',
       ],
       automerge: false,
       prBodyNotes: [
-        '⚠️ Before merging, bump `IMAGE_REVISION` in this PR, or reset it to 1 if `T3CODE_VERSION` moved. A new T3 version also pins a new `CHROME_VERSION` and `CHROME_SHA256`: see the comment above them. Verify updated release hashes in `install-validation.sh` and Python wheel hashes in `requirements.txt`. After the image is published, put its tag in `kubernetes/argocd/apps/workloads/t3code/manifests/deployment.yaml` and `db-backup.yaml`, as in the RUNBOOK\'s "Upgrading".',
+        '⚠️ Before merging, bump `IMAGE_REVISION` in this PR. Verify updated release hashes in `install-validation.sh` and Python wheel hashes in `requirements.txt`. Merging publishes the image; Renovate then opens the PR that deploys it.',
       ],
     },
     {
@@ -436,6 +453,56 @@
         'cli/cli',
       ],
       extractVersion: '^v(?<version>.+)$',
+    },
+    {
+      // T3 itself gets its own PR as soon as a release is 3 days old, not held
+      // back by the hand edits the group above needs. The script resets
+      // IMAGE_REVISION and copies the release's Chrome pin, so the PR is
+      // complete; renovate-schedule.yaml allows that one command.
+      matchFileNames: [
+        'images/t3code/Dockerfile',
+      ],
+      matchPackageNames: [
+        'pingdotgg/t3code',
+      ],
+      groupName: 't3code server',
+      schedule: [
+        'at any time',
+      ],
+      minimumReleaseAge: '3 days',
+      automerge: false,
+      postUpgradeTasks: {
+        commands: [
+          'bash scripts/t3code-pins.sh',
+        ],
+        fileFilters: [
+          'images/t3code/Dockerfile',
+        ],
+        executionMode: 'branch',
+      },
+      prBodyNotes: [
+        'Merging builds and publishes the image and leaves the running server alone. Renovate then opens a second PR that deploys it.',
+      ],
+    },
+    {
+      // Our own T3 image. Renovate only sees tags that are already published,
+      // so this PR can't leave the pod in ImagePullBackOff. Tags are
+      // <T3 version>-<image revision>; docker versioning would read the
+      // revision as a fixed suffix and never move it.
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/paulkiernan/t3code',
+      ],
+      enabled: true,
+      versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$',
+      groupName: 't3code deploy',
+      minimumReleaseAge: null,
+      automerge: false,
+      prBodyNotes: [
+        '⚠️ Merging restarts T3 and interrupts running threads, which resume afterwards. A new T3 version can migrate the database, so take a backup first: `task t3code:backup`.',
+      ],
     },
   ],
 }

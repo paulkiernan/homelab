@@ -58,6 +58,8 @@ jobs:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           # Renovate skips an empty value, so this does nothing unless asked.
           RENOVATE_FORCE: ${{ inputs.overrideSchedule && '{"schedule":null}' || '' }}
+          # The only command a postUpgradeTasks rule may run.
+          RENOVATE_ALLOWED_COMMANDS: '["^bash scripts/t3code-pins\\.sh$"]'
           RENOVATE_AUTODISCOVER: "false"
           RENOVATE_ONBOARDING: "false"
           RENOVATE_PLATFORM: "github"
