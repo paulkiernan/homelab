@@ -369,11 +369,12 @@ spec:
               # This deadline includes queueing, Chromium startup, Grafana
               # navigation, queries and PNG encoding. The 30s group_wait
               # starts after capture. Keep a bounded text-only fallback.
-              # It must exceed the renderer's BROWSER_READINESS_TIMEOUT (40s)
+              # It must exceed the renderer's BROWSER_READINESS_TIMEOUT (24s)
               # plus navigation, or Grafana abandons a capture the renderer
-              # would have finished.
+              # would have finished. 30s is Grafana's maximum: with a higher
+              # value it refuses to start.
               capture: true
-              capture_timeout: 50s
+              capture_timeout: 30s
               # One at a time. Each screenshot is a headless Chromium page load
               # and the renderer is sized for one; the docs also require this to
               # stay at or below rendering's concurrent_render_request_limit
@@ -573,16 +574,16 @@ spec:
               # 2s DOM) made the renderer screenshot that placeholder and
               # report success, so Discord got a blank "Loading ..." PNG.
               # Each give-up below is measured from the start of polling and
-              # stays inside the 40s readiness timeout. 0s disables a give-up:
+              # stays inside the 24s readiness timeout. 0s disables a give-up:
               # the renderer then waits on in-flight requests and a stable DOM
               # until the readiness timeout, and a page that never loads ends
               # as HTTP 408 (text-only alert) instead of a misleading image.
               BROWSER_READINESS_PRIOR_WAIT: 1s
-              BROWSER_READINESS_TIMEOUT: 40s
+              BROWSER_READINESS_TIMEOUT: 24s
               BROWSER_READINESS_NETWORK_IDLE_TIMEOUT: 0s
               BROWSER_READINESS_DOM_HASHCODE_TIMEOUT: 0s
-              BROWSER_READINESS_GIVE_UP_ON_FIRST_QUERY: 20s
-              BROWSER_READINESS_GIVE_UP_ON_ALL_QUERIES: 30s
+              BROWSER_READINESS_GIVE_UP_ON_FIRST_QUERY: 15s
+              BROWSER_READINESS_GIVE_UP_ON_ALL_QUERIES: 20s
             # Chromium starts cold for each render. Reserve CPU during contention
             # and account for the browser's working set (~570 MiB in a local
             # single-panel test). Keep the same burst limits and one capture.
