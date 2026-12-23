@@ -17,11 +17,11 @@ FROM node:24.24.0-trixie-slim AS base
 
 # The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>. Bump IMAGE_REVISION for a
 # change that keeps the T3 version; reset it to 1 when T3CODE_VERSION moves.
-# Renovate proposes updates to each version below its `# renovate:` comment,
-# in one PR a week (.github/renovate.json5).
+# Renovate proposes updates to each version below its `# renovate:` comment: T3
+# in its own PR, the rest in one PR a week (.github/renovate.json5).
 # renovate: datasource=github-releases depName=pingdotgg/t3code
-ARG T3CODE_VERSION=0.1.15
-ARG IMAGE_REVISION=5
+ARG T3CODE_VERSION=0.1.17
+ARG IMAGE_REVISION=1
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.346
 # renovate: datasource=npm depName=@earendil-works/pi-coding-agent
@@ -29,8 +29,8 @@ ARG PI_VERSION=1.11.0
 # renovate: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=2.107.0
 # Each T3 release pins one chrome-headless-shell: VERSION and the linux64
-# sha256 in apps/server/src/preview/PreviewBrowser.ts at the release tag. Bump
-# these with T3CODE_VERSION. If they fall behind nothing breaks: T3 downloads
+# sha256 in apps/server/src/preview/PreviewBrowser.ts at the release tag.
+# scripts/t3code-pins.sh copies them after a T3CODE_VERSION bump. If they fall behind nothing breaks: T3 downloads
 # its own pinned copy into ~/.t3/tools on the PVC the first time a tab opens.
 ARG CHROME_VERSION=158.0.8127.88
 ARG CHROME_SHA256=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
