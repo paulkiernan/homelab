@@ -13,7 +13,7 @@ phone app, the T3 desktop app, or a browser at
 | Home directory | PVC `t3code-home`, 100 Gi thin iSCSI LUN on the NAS (`infrastructure/synology-csi`), mounted at `/home/agent` |
 | Backups | CronJob `db-backup`, 05:25 UTC, to `/volume1/kubernetes-pvs/db-backups/t3code` on the NAS, 14 days |
 | Access | Tailscale Ingress `t3`; no Traefik, MetalLB or public hostname; T3 Connect locked off |
-| Tasks | `task t3code:shell`, `t3code:pair`, `t3code:sessions`, `t3code:logs`, `t3code:build` |
+| Tasks | `task t3code:shell`, `t3code:pair`, `t3code:sessions`, `t3code:logs`, `t3code:backup`, `t3code:build` |
 
 ## How it is locked down
 
@@ -384,27 +384,39 @@ off, and the image directories aren't writable. **Don't use T3's in-app Update
 button for this server.** Any provider update it installs lands in
 `~/.local/bin`, which comes last on PATH, so it is ignored.
 
-1. Edit the `ARG`s:
-   - **T3**: set `T3CODE_VERSION`, reset `IMAGE_REVISION=1`, and update
-     `CHROME_VERSION`/`CHROME_SHA256` from
-     `apps/server/src/preview/PreviewBrowser.ts` at the release tag (`linux64`
-     entry). If you forget the Chrome pair, nothing breaks: T3 downloads its
-     own copy to the PVC the first time a tab opens.
-   - **Claude Code, Pi or gh**: bump the version and `IMAGE_REVISION`.
-   - **Validation tools**: match CI and `.tool-versions` where possible.
-     Verify the Linux amd64 asset checksums in `images/t3code/install-validation.sh`
-     against upstream releases. Check the CPython wheel hashes in
-     `images/t3code/requirements.txt` when changing versions or Debian releases.
-     Bump `IMAGE_REVISION` and review Renovate's grouped image PR.
-2. Open a PR. The workflow builds the image without pushing it.
-3. Merge. The workflow pushes `ghcr.io/paulkiernan/t3code:<version>-<revision>`.
-   It refuses to overwrite an existing tag.
-4. Commit the new tag in `manifests/deployment.yaml` **and**
-   `manifests/db-backup.yaml`. ArgoCD replaces the pod (Recreate), and T3
-   resumes active threads when it comes back (**Settings → Maintenance →
-   Continue threads after restarts**, on by default).
+Renovate runs every few hours and opens two PRs per T3 release. Merge both:
 
-Bumping the tag in the same PR as the Dockerfile also works. T3 is then down
+1. **`t3code server`**, once the release is 3 days old. It sets
+   `T3CODE_VERSION`, resets `IMAGE_REVISION` and copies the release's Chrome pin
+   (`scripts/t3code-pins.sh`). CI builds the image without pushing it. Merging
+   pushes `ghcr.io/paulkiernan/t3code:<version>-<revision>`; the running server
+   doesn't change.
+2. **`t3code deploy`**, on the first Renovate run after that push. It moves the
+   tag in `manifests/deployment.yaml`, `manifests/db-backup.yaml` and this
+   runbook. Before merging, run `task t3code:backup`: a new T3 version can
+   migrate the database, and then going back means restoring that backup.
+   Merging makes ArgoCD replace the pod (Recreate). T3 resumes active threads
+   when it comes back (**Settings → Maintenance → Continue threads after
+   restarts**, on by default).
+
+To skip the wait, tick the update on the
+[Renovate Dashboard](https://github.com/paulkiernan/homelab/issues/589), then
+start the Renovate workflow by hand or wait for its next run.
+
+**Everything else in the image** (Node, Claude Code, Pi, gh, the validation
+tools) comes in a `t3code image` PR on Mondays, which needs hand edits:
+
+- Bump `IMAGE_REVISION`. The workflow refuses to overwrite an existing tag.
+- Validation tools: match CI and `.tool-versions` where possible. Verify the
+  Linux amd64 asset checksums in `images/t3code/install-validation.sh` against
+  upstream releases. Check the CPython wheel hashes in
+  `images/t3code/requirements.txt` when changing versions or Debian releases.
+
+Its deploy PR then arrives the same way.
+
+**By hand**: edit the `ARG`s (for T3, set `T3CODE_VERSION` and run
+`bash scripts/t3code-pins.sh`), merge, wait for the push, then change the tag in
+the files above in a second PR. Doing both in one PR also works, but T3 is down
 from the sync until the push lands (about 10 minutes, `ImagePullBackOff`).
 
 Check after an upgrade: `task t3code:logs`, then in `task t3code:shell` run

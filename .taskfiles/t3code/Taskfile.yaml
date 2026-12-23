@@ -53,6 +53,25 @@ tasks:
     vars:
       tail: '{{.tail | default "200"}}'
 
+  backup:
+    desc: Back up T3's database and home now, before an upgrade (runs the nightly job once)
+    cmds:
+      - |
+        set -euo pipefail
+        job="db-backup-manual-$(date -u +%Y%m%d%H%M%S)"
+        kubectl -n {{.T3_NAMESPACE}} create job --from=cronjob/db-backup "$job"
+        for _ in $(seq 180); do
+          status=$(kubectl -n {{.T3_NAMESPACE}} get job "$job" \
+            -o jsonpath='{.status.conditions[?(@.status=="True")].type}')
+          case "$status" in
+            *Failed*) kubectl -n {{.T3_NAMESPACE}} logs "job/$job" --tail=20; echo "Backup failed" >&2; exit 1 ;;
+            *Complete*) kubectl -n {{.T3_NAMESPACE}} logs "job/$job" --tail=5; exit 0 ;;
+          esac
+          sleep 5
+        done
+        echo "Still running after 15 minutes: kubectl -n {{.T3_NAMESPACE}} logs job/$job" >&2
+        exit 1
+
   build:
     desc: Build the T3 Code image locally (linux/amd64, about 3 GB of Docker disk with its cache)
     dir: "{{.ROOT_DIR}}/images/t3code"
