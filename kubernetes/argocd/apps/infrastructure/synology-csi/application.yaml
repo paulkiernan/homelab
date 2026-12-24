@@ -36,7 +36,7 @@ spec:
   project: default
   sources:
     - repoURL: https://github.com/SynologyOpenSource/synology-csi
-      targetRevision: v1.4.0
+      targetRevision: v1.4.1
       path: deploy/helm
       helm:
         valuesObject:
