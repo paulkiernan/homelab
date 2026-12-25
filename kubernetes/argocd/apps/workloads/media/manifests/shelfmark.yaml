@@ -49,7 +49,7 @@ spec:
         # Builtin auth needs a local admin before the first login. Use the
         # pinned app's user API and keep the cleartext login out of the server.
         - name: seed-admin
-          image: ghcr.io/calibrain/shelfmark-lite:v1.9.0
+          image: ghcr.io/calibrain/shelfmark-lite:v1.9.1
           command: [python, -c]
           args:
             - |
@@ -86,7 +86,7 @@ spec:
               mountPath: /config
       containers:
         - name: shelfmark
-          image: ghcr.io/calibrain/shelfmark-lite:v1.9.0
+          image: ghcr.io/calibrain/shelfmark-lite:v1.9.1
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
