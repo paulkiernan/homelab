@@ -64,7 +64,7 @@ spec:
                       - k8s-worker-04
       containers:
         - name: radarr
-          image: lscr.io/linuxserver/radarr:7.0.3
+          image: lscr.io/linuxserver/radarr:7.1.2
           imagePullPolicy: IfNotPresent
           env:
             # Same ids the NAS squashes NFS clients to (see qbittorrent-deployment.yaml).
