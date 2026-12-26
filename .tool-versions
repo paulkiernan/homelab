@@ -9,6 +9,6 @@ sops 3.13.3
 age 1.2.1
 cloudflared 2025.11.1
 argocd 3.6.7
-opentofu 1.13.12
+opentofu 1.13.13
 yq 4.55.1
 kustomize 5.8.3
