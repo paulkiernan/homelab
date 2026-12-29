@@ -41,6 +41,20 @@ spec:
           adminPasswordKey: adminPassword
           cookieAuthSecretKey: cookieAuthSecret
           erlangCookieKey: erlangCookie
+          # The defaults (no delay, 1s timeout) kill CouchDB while it is still
+          # starting on a busy Pi. The chart has no startupProbe.
+          livenessProbe:
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            timeoutSeconds: 5
+          # Without a CPU request the pod gets the lowest CPU weight.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
           persistentVolume:
             enabled: true
             accessModes:
