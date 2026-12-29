@@ -24,6 +24,12 @@ spec:
             - containerPort: 80
               name: http
               protocol: TCP
+          # Without a CPU request the pod gets the lowest CPU weight, and
+          # probes time out when the node is busy.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
           livenessProbe:
             httpGet:
               path: /
@@ -31,10 +37,13 @@ spec:
               scheme: HTTP
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           readinessProbe:
             httpGet:
               path: /
               port: http
               scheme: HTTP
             initialDelaySeconds: 3
-            periodSeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
