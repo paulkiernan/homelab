@@ -26,6 +26,10 @@ spec:
               enabled: true
             prometheusRule:
               enabled: true
+          # Services are announced over L2 only. The chart runs FRR (BGP) on
+          # every node by default.
+          frrk8s:
+            enabled: false
           controller:
             tolerations:
               - key: "arm"
