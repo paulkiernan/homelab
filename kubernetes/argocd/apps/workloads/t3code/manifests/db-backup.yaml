@@ -164,6 +164,7 @@ spec:
                   __pycache__/
                   .next/
                   .turbo/
+                  /go/pkg/mod/
                   /.cache/
                   /.npm/
                   /.bun/
@@ -194,6 +195,10 @@ spec:
                     t=$(date -u -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}T${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}Z" +%s)
                     age=$(( now - t ))
                     if (( age > KEEP_DAYS * 86400 )) || [[ $base != "$stamp" && $age -gt 43200 ]]; then
+                      # Go's module cache is read-only, and rm can't empty a
+                      # directory it can't write to. Directories only: files
+                      # are hard links shared with newer snapshots.
+                      find "$d" -type d ! -perm -u=rwx -exec chmod u+rwx {} +
                       rm -rf "$d"
                       echo "pruned $base"
                     fi

@@ -436,8 +436,8 @@ Every night at 05:25 UTC, the `db-backup` CronJob writes
   `hosts.yml`, `~/.pi/agent/auth.json`, legacy agent login databases,
   CodeBurn pairing state,
   `~/.ssh`, `~/.git-credentials`, T3's `userdata/secrets/`). Also excluded is
-  everything rebuildable: `node_modules`, virtualenvs, caches, `.next`,
-  `.turbo`, T3's `tools/` (ACP agents, Chrome) and logs.
+  everything rebuildable: `node_modules`, virtualenvs, caches, Go modules,
+  `.next`, `.turbo`, T3's `tools/` (ACP agents, Chrome) and logs.
 
 Snapshots are pruned after 14 days. The `HomelabDatabaseBackupStale` alert
 fires if 36 hours pass without a success. The NAS also holds the live LUN, so
