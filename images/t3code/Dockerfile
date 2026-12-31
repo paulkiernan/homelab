@@ -23,11 +23,11 @@ FROM node:24.24.0-trixie-slim AS base
 ARG T3CODE_VERSION=0.1.17
 ARG IMAGE_REVISION=1
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.346
+ARG CLAUDE_CODE_VERSION=2.1.358
 # renovate: datasource=npm depName=@earendil-works/pi-coding-agent
-ARG PI_VERSION=1.11.0
+ARG PI_VERSION=1.12.0
 # renovate: datasource=github-releases depName=cli/cli
-ARG GH_VERSION=2.107.0
+ARG GH_VERSION=2.108.0
 # Each T3 release pins one chrome-headless-shell: VERSION and the linux64
 # sha256 in apps/server/src/preview/PreviewBrowser.ts at the release tag.
 # scripts/t3code-pins.sh copies them after a T3CODE_VERSION bump. If they fall behind nothing breaks: T3 downloads
@@ -53,13 +53,13 @@ RUN apt-get update \
 # Keep pip and its build dependencies out of the server and backup job.
 FROM base AS validation
 # renovate: datasource=github-releases depName=go-task/task
-ARG TASK_VERSION=v3.38.0
+ARG TASK_VERSION=v3.55.0
 # renovate: datasource=docker depName=registry.k8s.io/kustomize/kustomize
 ARG KUSTOMIZE_VERSION=v5.8.3
 # renovate: datasource=github-releases depName=yannh/kubeconform
 ARG KUBECONFORM_VERSION=v0.8.0
 # renovate: datasource=github-releases depName=mikefarah/yq
-ARG YQ_VERSION=v4.54.3
+ARG YQ_VERSION=v4.55.1
 # renovate: datasource=github-releases depName=getsops/sops
 ARG SOPS_VERSION=v3.13.3
 # renovate: datasource=github-releases depName=rhysd/actionlint
