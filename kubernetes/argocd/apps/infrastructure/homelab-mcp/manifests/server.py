@@ -1,4 +1,4 @@
-"""Read-only MCP tools for approved public sites. One bounded JSON-RPC request per mTLS connection."""
+"""Read-only MCP tools for approved workloads. One bounded JSON-RPC request per mTLS connection."""
 
 import collections
 import json
@@ -18,6 +18,8 @@ CORE = "/api/v1/namespaces/disconnect"
 SITES = {"disconnect": ("disconnect-2022", "disconnect-2023"),
          "gibson": ("gibson-webgl",), "paulynomial-index": ("paulynomial-index",)}
 NAMESPACE = {workload: site for site, workloads in SITES.items() for workload in workloads}
+# Metrics-only workloads must never expand the Kubernetes API tool allowlists.
+METRIC_WORKLOADS = (*NAMESPACE, "couchdb")
 POD_ACCESS = SITES["disconnect"]
 WINDOWS = ("15m", "1h", "6h")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -64,13 +66,30 @@ def cluster_health():
 
 
 def resource_usage(workload, window):
-    labels = f'namespace="{NAMESPACE[workload]}",container="{workload}",pod=~"{workload}-.+"'
+    if workload == "couchdb":
+        labels = 'namespace="couchdb",container="couchdb",pod=~"couchdb-couchdb-[0-9]+"'
+    else:
+        labels = f'namespace="{NAMESPACE[workload]}",container="{workload}",pod=~"{workload}-.+"'
     return {
         "window": window,
         "peak_working_set_bytes_per_container": scalar(
             f"max(max_over_time(container_memory_working_set_bytes{{{labels}}}[{window}]))"),
         "mean_cpu_cores": scalar(f"sum(rate(container_cpu_usage_seconds_total{{{labels}}}[{window}]))"),
         "restarts": scalar(f"sum(increase(kube_pod_container_status_restarts_total{{{labels}}}[{window}]))"),
+    }
+
+
+def couchdb_health():
+    # Chart 4.6.3 appends the chart name to fullnameOverride. Exclude backup pods.
+    pods = 'namespace="couchdb",pod=~"couchdb-couchdb-[0-9]+",condition="true"'
+    claims = 'namespace="couchdb",persistentvolumeclaim=~"database-storage-couchdb-couchdb-[0-9]+"'
+    return {
+        "ready_pods": scalar(f"sum(kube_pod_status_ready{{{pods}}})"),
+        "min_volume_available_percent": scalar(
+            f"min(100 * kubelet_volume_stats_available_bytes{{{claims}}} / "
+            f"kubelet_volume_stats_capacity_bytes{{{claims}}})"),
+        "backup_age_seconds": scalar(
+            'time() - max(kube_cronjob_status_last_successful_time{namespace="couchdb",cronjob="db-backup"})'),
     }
 
 
@@ -159,6 +178,8 @@ def log_summary(workload, pod, previous=False):
 
 TOOLS = {
     "cluster_health": (cluster_health, "Ready and total node counts from Prometheus.", ()),
+    "couchdb_health": (couchdb_health, "Ready pods, free volume percent and age of last successful backup job. "
+                       "Null means unknown. Does not test database requests.", ()),
     "application_status": (application_status, "ArgoCD sync, health and revision. Defaults to disconnect.", ("app",)),
     "rollout_status": (rollout_status, "Check observed generation and replica counts.", ("workload",)),
     "pod_status": (pod_status, "List pilot pods, readiness, restarts and termination reasons.", ("workload",)),
@@ -175,7 +196,9 @@ OPTIONAL = {"previous", "app"}
 
 
 def workloads_for(name):
-    return tuple(NAMESPACE) if name in ("rollout_status", "resource_usage") else POD_ACCESS
+    if name == "resource_usage":
+        return METRIC_WORKLOADS
+    return tuple(NAMESPACE) if name == "rollout_status" else POD_ACCESS
 
 
 def schema(name, field):

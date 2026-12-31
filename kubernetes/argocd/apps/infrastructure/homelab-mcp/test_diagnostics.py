@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import metrics
 import rotate
 import status
 from manifests import server
@@ -33,6 +34,9 @@ class Diagnostics(unittest.TestCase):
                 ("exec", {}), ("application_status", {"name": "t3code"}),
                 ("pod_status", {"workload": "agents"}), ("pod_events", {"workload": "../secrets"}),
                 ("resource_usage", {"workload": APP, "window": '1m])) or vector(1)'}),
+                ("couchdb_health", {"query": "up"}), ("couchdb_health", {"namespace": "agents"}),
+                ("resource_usage", {"workload": "couchdb", "window": "24h"}),
+                ("resource_usage", {"workload": "couchdb|.*", "window": "1h"}),
                 ("cluster_health", {"query": "up"}), ("log_summary", {"workload": APP}),
                 ("log_summary", {"workload": APP, "pod": POD, "previous": "yes"}),
             ]:
@@ -126,6 +130,52 @@ class Diagnostics(unittest.TestCase):
                 self.assertIn('namespace="disconnect",container="disconnect-2022"', args.args[0])
                 self.assertIn("[1h]", args.args[0])
 
+    def test_couchdb_metrics_only(self):
+        with patch.object(server, "kube") as kube:
+            self.assertNotIn("couchdb", server.FIELDS["app"]["enum"])
+            with self.assertRaises(ValueError):
+                server.call("application_status", {"app": "couchdb"})
+            for tool in ("rollout_status", "pod_status", "pod_events", "log_summary"):
+                self.assertNotIn("couchdb", server.schema(tool, "workload")["enum"])
+                args = {"workload": "couchdb"}
+                if tool == "log_summary":
+                    args["pod"] = "couchdb-couchdb-0"
+                with self.assertRaises(ValueError):
+                    server.call(tool, args)
+            self.assertIn("couchdb", server.schema("resource_usage", "workload")["enum"])
+            with patch.object(server, "scalar", side_effect=[100, 0.1, 0, 1, None, 120]) as query, \
+                    patch.object(metrics, "call", side_effect=lambda name, **args: server.call(name, args)):
+                result = metrics.metrics("couchdb", None)
+            kube.assert_not_called()
+        self.assertEqual(result, {"window": "1h", "peak_working_set_bytes_per_container": 100,
+                                  "mean_cpu_cores": 0.1, "restarts": 0, "ready_pods": 1,
+                                  "min_volume_available_percent": None, "backup_age_seconds": 120})
+        queries = [c.args[0] for c in query.call_args_list]
+        for expr in queries:
+            self.assertIn('namespace="couchdb"', expr)
+        for expr in queries[:3]:
+            self.assertIn('container="couchdb",pod=~"couchdb-couchdb-[0-9]+"', expr)
+            self.assertIn("[1h]", expr)
+        self.assertIn('pod=~"couchdb-couchdb-[0-9]+",condition="true"', queries[3])
+        self.assertEqual(queries[4].count('persistentvolumeclaim=~"database-storage-couchdb-couchdb-[0-9]+"'), 2)
+        self.assertIn('cronjob="db-backup"', queries[5])
+
+    def test_couchdb_missing_and_nonfinite_samples(self):
+        def response(values):
+            return json.dumps({"data": {"result": [{"metric": {"name": SECRET}, "value": [0, v]}
+                                                   for v in values]}}).encode()
+        with patch.object(server, "read", side_effect=[response(["0"]), response(["NaN"]), response([])]):
+            result = server.call("couchdb_health", {})
+        self.assertEqual(result, {"ready_pods": 0, "min_volume_available_percent": None, "backup_age_seconds": None})
+
+    def test_metrics_cli_routes(self):
+        with patch.object(metrics, "call", return_value={}) as call:
+            metrics.metrics("cluster", None)
+            call.assert_called_once_with("cluster_health")
+            call.reset_mock()
+            metrics.metrics(APP, "6h")
+            call.assert_called_once_with("resource_usage", workload=APP, window="6h")
+
     def test_no_error_leak(self):
         with patch.object(server, "kube", side_effect=OSError(SECRET)):
             result = server.rpc(request("tools/call", name="application_status"))
@@ -157,6 +207,9 @@ class Diagnostics(unittest.TestCase):
                     with patch.object(server, "scalar", return_value=2):
                         result = exchange("tools/call", name="cluster_health")["result"]
                         self.assertEqual(json.loads(result["content"][0]["text"]), {"nodes": 2, "ready": 2})
+                    with patch.object(server, "scalar", side_effect=[1, None, 120]):
+                        result = exchange("tools/call", name="couchdb_health")["result"]
+                        self.assertEqual(json.loads(result["content"][0]["text"])["backup_age_seconds"], 120)
                     with patch.object(client, "HOST", "invalid.example"), self.assertRaises(ssl.SSLError):
                         exchange("ping")
                     ctx = ssl.create_default_context(cafile=root / "ca.crt")

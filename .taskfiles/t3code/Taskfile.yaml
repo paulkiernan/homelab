@@ -103,6 +103,14 @@ tasks:
       - msg: kubectl and the workstation kubeconfig are required
         sh: command -v kubectl && test -f "{{.KUBECONFIG_FILE}}"
 
+  metrics:
+    desc: Read Grafana's Prometheus metrics from T3 (-- cluster or -- <workload> [15m|1h|6h])
+    dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/infrastructure/homelab-mcp"
+    cmd: python3 -B metrics.py {{.CLI_ARGS}}
+    preconditions:
+      - msg: Run inside T3 with the mounted diagnostics client
+        sh: test -r /opt/homelab-mcp/mcp.py
+
   diagnostics-status:
     desc: Verify ArgoCD and deployment readiness inside T3 for a site and optional merge SHA
     dir: "{{.ROOT_DIR}}"
