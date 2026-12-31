@@ -80,6 +80,7 @@ task --list
 - `task t3code:backup` - Back up T3's database and home now, before an upgrade
 - `task t3code:check-app -- home [--preview]` - Check the deployed Home UI over HTTPS from T3 or open its local GET/HEAD preview after sync
 - `task t3code:check-app-test` - Test the app routing rules and preview offline
+- `task t3code:metrics -- cluster` or `task t3code:metrics -- couchdb [15m|1h|6h]` - Read fixed Grafana data source metrics from T3. Use `-- --help` for all targets. Null means unknown.
 - `task t3code:diagnostics-test` - Run offline MCP tests without credentials
 - `task t3code:review-sites` - Compare committed public-site manifests to fetched `origin/main` and test the rollout policy
 - `task t3code:diagnostics-status -- <app> [merge-sha]` - Check live revision and rollout from T3 without an admin credential

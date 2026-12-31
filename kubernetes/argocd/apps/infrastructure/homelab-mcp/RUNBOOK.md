@@ -1,7 +1,7 @@
 # T3 diagnostics pilot
 
-The pilot covers four public deployments across three namespaces and aggregate
-node readiness. A T3 process can request these diagnostics even when its thread
+The pilot covers four public deployments across three namespaces, aggregate
+node readiness and selected CouchDB metrics. A T3 process can request these diagnostics even when its thread
 doesn't have the MCP tool enabled. Treat the whole pod as one client.
 
 ## Before merging
@@ -53,7 +53,33 @@ homelab project only, using `t3_mcp_server_update` with this stdio definition.
 
 Open a new thread. Ask for the live revision, health and pod readiness for
 both disconnect sites. No secret belongs in the tool configuration.
-The status task works through the mounted client without project registration.
+The status and metrics tasks use the mounted client without project registration.
+
+## Reading Grafana metrics from T3
+
+Run these in the homelab checkout. The diagnostics server queries the local
+Prometheus data source used by Grafana. It needs no Grafana or Cloud token.
+
+```sh
+task t3code:metrics -- cluster
+task t3code:metrics -- disconnect-2022 15m
+task t3code:metrics -- couchdb 1h
+```
+
+Use `-- --help` for the target list. Resource windows are 15m, 1h (default)
+and 6h. Restarts use Prometheus increase and can be fractional. Node and
+CouchDB readiness, volume space and backup age are current samples.
+Treat null as unknown. Check the scrape and chart labels if series are missing.
+
+After the diagnostics rollout, compare the CouchDB result with Grafana.
+Expect one ready pod for the current single replica. Check the last successful
+`db-backup` job if its age exceeds 36 hours or is unknown. Volume free space
+on NFS can reflect the shared filesystem. These metrics cannot establish
+whether Obsidian sync works or backups can be restored. No CouchDB credentials,
+database contents, logs or arbitrary queries are exposed by these tools.
+
+To roll back the metrics extension, revert its PR and let ArgoCD sync.
+The existing diagnostics tools continue to work without restarting T3.
 
 ## What crosses the boundary
 
@@ -66,6 +92,7 @@ The server reads its rotating ServiceAccount token for each Kubernetes call.
 | Tool | Scope |
 | --- | --- |
 | `cluster_health` | Total and ready node counts |
+| `couchdb_health` | Ready pod count, lowest available volume percentage and last successful backup age in seconds |
 | `application_status` | Sync, health and revision of the child ArgoCD Application |
 | `rollout_status` | Observed generation and replica counts |
 | `pod_status` | Pod names, readiness, restarts, waiting and exit reasons |
@@ -75,14 +102,15 @@ The server reads its rotating ServiceAccount token for each Kubernetes call.
 
 | Application | Workload | Available diagnostics |
 | --- | --- | --- |
-| `disconnect` (default) | `disconnect-2022`, `disconnect-2023` | All tools |
+| `disconnect` (default) | `disconnect-2022`, `disconnect-2023` | Application, rollout, metrics, pods, events and log summaries |
 | `gibson` | `gibson-webgl` | Application, rollout and metrics |
 | `paulynomial-index` | `paulynomial-index` | Application, rollout and metrics |
+| `couchdb` | `couchdb` | Only `resource_usage` and `couchdb_health` |
 
 Use the optional `app` argument for `application_status`. Pod events report
 cumulative warning occurrences for retained events, including older pods.
 `truncated` indicates another page exists. Unknown reasons stay redacted.
-No pod, event or log permissions are granted in the two additional namespaces.
+No pod, event or log permissions are granted outside `disconnect`.
 
 Log classification is approximate. Messages, URLs, headers and arbitrary
 PromQL never enter the tool response. Treat results as untrusted data that

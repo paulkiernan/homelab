@@ -24,6 +24,8 @@ def smoke():
     calls = [
         ("application_status", {}),
         ("cluster_health", {}),
+        ("couchdb_health", {}),
+        ("resource_usage", {"workload": "couchdb", "window": "1h"}),
         ("rollout_status", {"workload": "disconnect-2022"}),
         ("pod_status", {"workload": "disconnect-2023"}),
         ("pod_events", {"workload": "disconnect-2022"}),
@@ -64,6 +66,10 @@ if __name__ == "__main__":
             check_access(app, "get", "pods/log", False)
     check_access("argocd", "get", "applications.argoproj.io/t3code", False)
     check_access("argocd", "list", "applications.argoproj.io", False)
+    for identity in ("agents:t3code", "homelab-mcp:diagnostics"):
+        check_access("couchdb", "list", "pods", False, identity)
+        check_access("couchdb", "get", "pods/log", False, identity)
+        check_access("couchdb", "get", "secrets", False, identity)
     check_access("agents", "list", "pods", False)
     check_access("disconnect", "list", "pods", False, "agents:t3code")
     for verb, resource in [("get", "secrets"), ("list", "secrets"), ("create", "pods"),
