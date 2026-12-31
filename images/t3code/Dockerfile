@@ -20,7 +20,7 @@ FROM node:24.24.0-trixie-slim AS base
 # Renovate proposes updates to each version below its `# renovate:` comment: T3
 # in its own PR, the rest in one PR a week (.github/renovate.json5).
 # renovate: datasource=github-releases depName=pingdotgg/t3code
-ARG T3CODE_VERSION=0.1.17
+ARG T3CODE_VERSION=0.1.18
 ARG IMAGE_REVISION=1
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.346
@@ -32,8 +32,8 @@ ARG GH_VERSION=2.107.0
 # sha256 in apps/server/src/preview/PreviewBrowser.ts at the release tag.
 # scripts/t3code-pins.sh copies them after a T3CODE_VERSION bump. If they fall behind nothing breaks: T3 downloads
 # its own pinned copy into ~/.t3/tools on the PVC the first time a tab opens.
-ARG CHROME_VERSION=158.0.8127.88
-ARG CHROME_SHA256=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
+ARG CHROME_VERSION=159.0.8154.112
+ARG CHROME_SHA256=698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802
 
 LABEL org.opencontainers.image.source="https://github.com/paulkiernan/homelab" \
       org.opencontainers.image.description="T3 Code server with Claude Code and Pi" \
