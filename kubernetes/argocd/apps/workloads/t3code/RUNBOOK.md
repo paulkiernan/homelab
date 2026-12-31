@@ -603,6 +603,24 @@ follows, with the pod's other restrictions: with the sandbox on, Chrome exits
 with "No usable sandbox!" and `unshare -U` is refused; with it off, pages
 render.
 
+## Read-only volume
+
+`HomelabFilesystemReadOnly`, or T3 reporting `SQLITE_IOERR`, means ext4 stopped
+writing after the NAS dropped out. The volume stays read-only until it is fully
+unmounted. Deleting the pod alone may not do that, because the replacement
+starts on the same node, so hold it back until the volume detaches:
+
+```sh
+kubectl cordon k8s-worker-05
+kubectl -n agents delete pod -l app=t3code
+kubectl get volumeattachment   # repeat until t3code-home's PV is gone
+kubectl uncordon k8s-worker-05
+kubectl -n agents exec deploy/t3code -- grep /home/agent /proc/mounts
+```
+
+The last command should show `rw` without `emergency_ro`. Work done while the
+volume was read-only is lost, and backups from that time hold older data.
+
 ## Troubleshooting
 
 | Symptom | Check |

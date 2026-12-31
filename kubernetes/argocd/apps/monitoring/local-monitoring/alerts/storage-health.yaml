@@ -1,0 +1,42 @@
+# Homelab-authored storage health rule. Hand-maintained SOURCE, like its
+# siblings in alerts/: generate-assets.py converts it to a Grafana rule in the
+# `Kubernetes` folder.
+#
+# Why it exists: when a disk stops accepting writes, ext4 aborts its journal and
+# turns the filesystem read-only, and it stays that way after the disk returns.
+# On 2026-12-24 a NAS outage did this to t3code's iSCSI volume. The pod stayed
+# Running and Ready, and the backups kept succeeding on the frozen data, so
+# nothing fired and a week of work wasn't saved. The upstream filesystem rules
+# only look at writable filesystems (node_filesystem_readonly == 0).
+groups:
+  - name: homelab-storage-health
+    rules:
+      # Only xfs and ext4: Talos's own read-only images use other types, and
+      # neither type is mounted read-only here on purpose (none in 18 days
+      # except that incident). A volume mounts twice per node, so the CSI
+      # globalmount is dropped, and the PV name comes from the pod's mount path.
+      - alert: HomelabFilesystemReadOnly
+        expr: |
+          max by (cluster, instance, device, persistentvolume) (
+            label_replace(
+              node_filesystem_readonly{job="integrations/node_exporter",fstype=~"xfs|ext4",mountpoint!~".*/globalmount"},
+              "persistentvolume", "$1", "mountpoint", ".*/(pvc-[^/]+)/mount"
+            )
+          ) == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          __dashboardUid__: homelab-storage
+          __panelId__: "11"
+          chart_name: Read-only filesystems
+          first_check: Nothing is being saved. Check the NAS, then the node's kernel log, before restarting the pod.
+          summary: >-
+            {{ $labels.device }} on {{ $labels.instance }} is read-only.
+          description: >-
+            Writes to {{ $labels.device }} on {{ $labels.instance }} are failing
+            {{ if $labels.persistentvolume }}(volume {{ $labels.persistentvolume }};
+            `kubectl get pv {{ $labels.persistentvolume }}` shows its claim){{ end }}.
+            The filesystem hit an I/O error and doesn't recover by itself: the volume has to be
+            unmounted and mounted again. Backups taken now copy old data. Steps for t3code are in
+            its RUNBOOK.md, "Read-only volume".
