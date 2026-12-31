@@ -29,7 +29,8 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 ## Services Hosted
 
 - **Immich**: Photo management and backup server
-- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code and Pi) at <https://t3.border-enigmatic.ts.net>, tailnet only; image built by hand in the private `t3code-image` repository and deployed by digest; setup and operations in its RUNBOOK.md
+- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code and Pi) at <https://t3.border-enigmatic.ts.net>, tailnet only;
+  image built by hand in the private `t3code-image` repository and deployed by digest; setup and operations in its RUNBOOK.md
 - **Personal websites**: disconnect, paulynomial-index, gibson, taqueria-bonjour
 - **Dashboard**: Hajimari
 
