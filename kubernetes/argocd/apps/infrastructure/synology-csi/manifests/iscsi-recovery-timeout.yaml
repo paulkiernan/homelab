@@ -1,10 +1,10 @@
 ---
 # Makes iSCSI volumes wait up to 30 minutes for the NAS instead of 2.
 #
-# While the NAS is away the kernel holds writes back. After recovery_tmo
+# While the NAS is unreachable the kernel holds writes back. After recovery_tmo
 # seconds it fails them, and ext4 then turns the volume read-only until it is
-# remounted. The default is 120, and NAS outages of about 5 minutes on
-# 2026-12-24 and 2026-12-30 exceeded it. The trade-off: during a longer outage,
+# remounted. The default is 120, and the network switch dropped every link for
+# about 200 seconds on 2026-12-24 and 2026-12-30. The trade-off: during a longer outage,
 # pods using a volume hang for up to 30 minutes before they see an error.
 #
 # Why not iscsid.conf: the CSI driver runs the host's iscsiadm, which reads
