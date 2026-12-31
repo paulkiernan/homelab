@@ -13,7 +13,7 @@
 #
 # amd64 only: the pod runs on k8s-worker-05, and the Chrome checksum below is
 # for linux64.
-FROM node:24.24.0-trixie-slim AS base
+FROM node:26.15.1-trixie-slim AS base
 
 # The image tag is <T3CODE_VERSION>-<IMAGE_REVISION>. Bump IMAGE_REVISION for a
 # change that keeps the T3 version; reset it to 1 when T3CODE_VERSION moves.
