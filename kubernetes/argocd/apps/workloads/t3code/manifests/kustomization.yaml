@@ -11,7 +11,7 @@
 # Tailscale proxy inbound and diagnostics, approved app proxies, DNS and
 # the public internet out.
 #
-# Image: images/t3code. Setup, upgrades, backups and revoking access:
+# Image: the private t3code-image repository. Setup, upgrades, backups and revoking access:
 # ../RUNBOOK.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
