@@ -497,8 +497,10 @@ copy it out. You can also give an agent the contents.
                  test -f "$src/statev2.sqlite"
                  # No --delete: logins and caches (not in the backup) stay,
                  # and so do files created since the snapshot.
-                 # --omit-dir-times: the volume root isn't ours to set times on.
-                 rsync -a --omit-dir-times "$src/home/" /data/
+                 # The contents, not home/ itself: the volume's root belongs to
+                 # root, and rsync fails if it can't set permissions on it.
+                 shopt -s dotglob
+                 rsync -a "$src"/home/* /data/
                  mkdir -p /data/.t3/userdata
                  # A leftover WAL would be replayed into the restored database.
                  rm -f /data/.t3/userdata/statev2.sqlite-wal /data/.t3/userdata/statev2.sqlite-shm
@@ -532,6 +534,10 @@ copy it out. You can also give an agent the contents.
 4. If the PVC itself is gone, ArgoCD creates a new empty one; restore into it
    the same way. Log in again, and pair devices again unless T3's `secrets/`
    survived.
+
+Practised on 2026-12-31 into a scratch volume with networking blocked: 14 GB in
+about 8 minutes, database and repositories intact, and T3 started. Restoring
+over the live PVC, logging in again and pairing devices weren't part of it.
 
 ## Revoking access
 
