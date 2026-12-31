@@ -7,13 +7,13 @@ phone app, the T3 desktop app, or a browser at
 
 | What | Where |
 | --- | --- |
-| Image | `images/t3code/` (Dockerfile, entrypoint, managed policy), built by `.github/workflows/t3code-image.yaml` into private `ghcr.io/paulkiernan/t3code:<T3 version>-<revision>` |
+| Image | Private repository `paulkiernan/t3code-image` (Dockerfile, entrypoint, managed policy), built by hand into private `ghcr.io/paulkiernan/t3code-image` and deployed by digest |
 | Manifests | `manifests/` here, synced by ArgoCD into namespace `agents` |
 | Pod | Deployment `t3code`, 1 replica, Recreate, on `k8s-worker-05` |
 | Home directory | PVC `t3code-home`, 100 Gi thin iSCSI LUN on the NAS (`infrastructure/synology-csi`), mounted at `/home/agent` |
 | Backups | CronJob `db-backup`, 05:25 UTC, to `/volume1/kubernetes-pvs/db-backups/t3code` on the NAS, 30 days |
 | Access | Tailscale Ingress `t3`; no Traefik, MetalLB or public hostname; T3 Connect locked off |
-| Tasks | `task t3code:shell`, `t3code:pair`, `t3code:sessions`, `t3code:logs`, `t3code:backup`, `t3code:build` |
+| Tasks | `task t3code:shell`, `t3code:pair`, `t3code:sessions`, `t3code:logs`, `t3code:backup` |
 
 ## How it is locked down
 
@@ -41,7 +41,7 @@ Keep deployment authority and administrative credentials outside this pod.
 - **Remote access.** The operator's Ingress is used, not a Tailscale sidecar.
   The operator also runs a separate proxy for each approved outbound app.
   The T3 pod needs no auth key, `NET_ADMIN` or `/dev/net/tun`.
-- **T3's managed policy** (`images/t3code/policy.json`, root-owned
+- **T3's managed policy** (`policy.json` in `t3code-image`, root-owned
   `/etc/t3code/policy.json`):
   - Locks T3 Connect off and turns telemetry off.
   - Turns self-updates off, because upgrades come from the image.
@@ -66,7 +66,8 @@ Keep deployment authority and administrative credentials outside this pod.
 
 Agents can read everything in `/home/agent`, including your Claude, Pi
 and gh logins. The diagnostics certificate is mounted separately at
-`/run/homelab-mcp`. Scope the GitHub token to the repos you want agents touching.
+`/run/homelab-mcp`. Scope the GitHub token to the repos you want agents touching, and never
+include `t3code-image`: whoever can change that image controls everything here.
 
 ## Sizing
 
@@ -203,14 +204,11 @@ reference to it is `optional`, so the pod also starts without it.
 
 ### 5. Merge
 
-Merging to `main` does four things:
+Build the image first ([Upgrading](#upgrading)). Merging to `main` then does two
+things:
 
 1. ArgoCD syncs `synology-csi` (wave 1), then `t3code` (wave 2).
-2. The image workflow builds and pushes `ghcr.io/paulkiernan/t3code:0.1.17-1`,
-   which takes about 10 minutes.
-3. Until that push lands, the pod sits in `ImagePullBackOff` and retries on its
-   own.
-4. The PVC binds once the pod is scheduled.
+2. The PVC binds once the pod is scheduled.
 
 Check it:
 
@@ -298,7 +296,7 @@ off. Check the app for threads waiting on you.
   still stops for anything Claude's review flags.
 - **Pi: Auto-accept edits.** Pi has no Auto; picking it behaves as Supervised.
 - To make Full access impossible, add `"maxRuntimeMode": "auto"` under
-  `limits` in `images/t3code/policy.json` and rebuild. Note that this still
+  `limits` in `policy.json` in `t3code-image` and rebuild. Note that this still
   lets ACP agents run unprompted in Auto.
 
 Change the default in **Settings → Threads → New threads → Permissions**, or
@@ -379,45 +377,26 @@ admin kubeconfig in the T3 pod. Use disposable data for encryption tests.
 
 ## Upgrading
 
-The image pins every version in `images/t3code/Dockerfile`. Self-updates are
-off, and the image directories aren't writable. **Don't use T3's in-app Update
-button for this server.** Any provider update it installs lands in
-`~/.local/bin`, which comes last on PATH, so it is ignored.
+The image is built in the private `paulkiernan/t3code-image` repository, which
+pins every version and download hash. Self-updates are off, and the image
+directories aren't writable. **Don't use T3's in-app Update button for this
+server.** Any provider update it installs lands in `~/.local/bin`, which comes
+last on PATH, so it is ignored.
 
-Renovate runs every few hours and opens two PRs per T3 release. Merge both:
+Nothing here is automated: Renovate ignores this image, and this repository
+can't build or publish it.
 
-1. **`t3code server`**, once the release is 3 days old. It sets
-   `T3CODE_VERSION`, resets `IMAGE_REVISION` and copies the release's Chrome pin
-   (`scripts/t3code-pins.sh`). CI builds the image without pushing it. Merging
-   pushes `ghcr.io/paulkiernan/t3code:<version>-<revision>`; the running server
-   doesn't change.
-2. **`t3code deploy`**, on the first Renovate run after that push. It moves the
-   tag in `manifests/deployment.yaml`, `manifests/db-backup.yaml` and this
-   runbook. Before merging, run `task t3code:backup`: a new T3 version can
-   migrate the database, and then going back means restoring that backup.
-   Merging makes ArgoCD replace the pod (Recreate). T3 resumes active threads
-   when it comes back (**Settings → Maintenance → Continue threads after
-   restarts**, on by default).
+1. On a workstation, update and build in `t3code-image`. Its README has the
+   steps. The build's summary shows the reference to deploy,
+   `ghcr.io/paulkiernan/t3code-image:<tag>@sha256:<digest>`.
+2. Run `task t3code:backup`. A new T3 version can migrate the database, and then
+   going back means restoring that backup.
+3. Open a PR that changes the reference in `manifests/deployment.yaml`,
+   `manifests/db-backup.yaml` and this runbook. Merging makes ArgoCD replace the
+   pod (Recreate). T3 resumes active threads when it comes back (**Settings →
+   Maintenance → Continue threads after restarts**, on by default).
 
-To skip the wait, tick the update on the
-[Renovate Dashboard](https://github.com/paulkiernan/homelab/issues/589), then
-start the Renovate workflow by hand or wait for its next run.
-
-**Everything else in the image** (Node, Claude Code, Pi, gh, the validation
-tools) comes in a `t3code image` PR on Mondays, which needs hand edits:
-
-- Bump `IMAGE_REVISION`. The workflow refuses to overwrite an existing tag.
-- Validation tools: match CI and `.tool-versions` where possible. Verify the
-  Linux amd64 asset checksums in `images/t3code/install-validation.sh` against
-  upstream releases. Check the CPython wheel hashes in
-  `images/t3code/requirements.txt` when changing versions or Debian releases.
-
-Its deploy PR then arrives the same way.
-
-**By hand**: edit the `ARG`s (for T3, set `T3CODE_VERSION` and run
-`bash scripts/t3code-pins.sh`), merge, wait for the push, then change the tag in
-the files above in a second PR. Doing both in one PR also works, but T3 is down
-from the sync until the push lands (about 10 minutes, `ImagePullBackOff`).
+Kubernetes pulls by digest, so replacing a tag can't change what runs.
 
 Check after an upgrade: `task t3code:logs`, then in `task t3code:shell` run
 `t3 --version; claude --version; pi --version; gh --version`.
@@ -485,7 +464,7 @@ copy it out. You can also give an agent the contents.
              type: RuntimeDefault
          containers:
            - name: restore
-             image: ghcr.io/paulkiernan/t3code:0.1.17-1
+             image: ghcr.io/paulkiernan/t3code-image:0.1.17-2@sha256:bd8c97a23d57ff37d7e8b9449ad2d9da364206741c76ccd3d0f863b4b40045d0
              env:
                - name: SNAPSHOT
                  value: "20261212T052500Z"   # a directory name under db-backups/t3code
