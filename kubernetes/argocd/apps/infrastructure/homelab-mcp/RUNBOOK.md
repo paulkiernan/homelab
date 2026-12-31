@@ -103,7 +103,9 @@ trees, so inspect any uncommitted work separately.
 
 The check renders the three sites when their deployment files change.
 It allows positive replica counts, tag or digest updates within the current
-image repository and probe timing changes. Other changes inside these site
+image repository, probe timing changes and setting CPU or memory requests and
+limits (`50m`, `64Mi`). Removing one, or any other resource type, fails.
+Other changes inside these site
 directories fail the routine check, including deletions and privileged
 settings. An intentional broader change needs separate policy review.
 Changes elsewhere are flagged for manual review and are outside enforcement.

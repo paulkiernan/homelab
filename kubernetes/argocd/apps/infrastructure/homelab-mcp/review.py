@@ -13,6 +13,7 @@ import yaml
 ROOT = "kubernetes/argocd/apps/workloads/"
 SITES = ("disconnect", "gibson", "paulynomial-index")
 TIMING = ("initialDelaySeconds", "periodSeconds", "timeoutSeconds", "failureThreshold")
+RESOURCES = {"cpu": r"[1-9]\d*m?", "memory": r"[1-9]\d*[MG]i"}
 
 
 def git(*args):
@@ -71,6 +72,15 @@ def compare(before, after):
                         if value != a.get(probe, {}).get(field) and type(value) is int and probe in a:
                             changes.append(f"{key[3]} {probe}.{field} {a[probe].get(field, 'default')} -> {value}")
                             a[probe][field] = value
+                for group in ("requests", "limits"):
+                    for name, pattern in RESOURCES.items():
+                        value = ((b.get("resources") or {}).get(group) or {}).get(name)
+                        old_value = ((a.get("resources") or {}).get(group) or {}).get(name)
+                        if value != old_value and type(value) in (int, str) and re.fullmatch(pattern, str(value)):
+                            changes.append(f"{key[3]} {group}.{name} {old_value or 'unset'} -> {value}")
+                            a["resources"] = a.get("resources") or {}
+                            a["resources"][group] = a["resources"].get(group) or {}
+                            a["resources"][group][name] = value
         # JSON preserves differences such as true vs 1. Never print raw objects.
         if json.dumps(expected, sort_keys=True) != json.dumps(proposed, sort_keys=True):
             raise ValueError(f"Changes outside the routine update policy for {key[1]} {key[3]}")
