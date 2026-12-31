@@ -1,0 +1,107 @@
+---
+# Makes iSCSI volumes wait up to 30 minutes for the NAS instead of 2.
+#
+# While the NAS is unreachable the kernel holds writes back. After recovery_tmo
+# seconds it fails them, and ext4 then turns the volume read-only until it is
+# remounted. The default is 120, and the network switch dropped every link for
+# about 200 seconds on 2026-12-24 and 2026-12-30. The trade-off: during a longer outage,
+# pods using a volume hang for up to 30 minutes before they see an error.
+#
+# Why not iscsid.conf: the CSI driver runs the host's iscsiadm, which reads
+# /etc/iscsi/iscsid.conf. Talos has no such file, and its
+# ExtensionServiceConfig only reaches the iscsid container.
+#
+# The kernel keeps a value written here for the life of the session, including
+# reconnects. New sessions start at 120, so the loop looks for them.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: iscsi-recovery-timeout
+  namespace: synology-csi
+  labels:
+    app: iscsi-recovery-timeout
+spec:
+  selector:
+    matchLabels:
+      app: iscsi-recovery-timeout
+  template:
+    metadata:
+      labels:
+        app: iscsi-recovery-timeout
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The nodes the CSI node plugin runs on (application.yaml).
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - k8s-leader-01
+                      - k8s-worker-05
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: set-timeout
+          image: busybox:1.38
+          command:
+            - sh
+            - -c
+            - |
+              trap 'exit 0' TERM
+              while :; do
+                for f in /host/sys/class/iscsi_session/session*/recovery_tmo; do
+                  [ -e "$f" ] || continue
+                  old=$(cat "$f") || continue
+                  [ "$old" = "$RECOVERY_TIMEOUT" ] && continue
+                  # The kernel refuses this while the session is down.
+                  if echo "$RECOVERY_TIMEOUT" > "$f"; then
+                    echo "$f: $old -> $RECOVERY_TIMEOUT"
+                  fi
+                done
+                sleep 30 &
+                wait $!
+              done
+          env:
+            - name: RECOVERY_TIMEOUT
+              value: "1800"
+          # Not ready if a session keeps another value.
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - |
+                  for f in /host/sys/class/iscsi_session/session*/recovery_tmo; do
+                    [ -e "$f" ] || continue
+                    [ "$(cat "$f")" = "$RECOVERY_TIMEOUT" ] || exit 1
+                  done
+            initialDelaySeconds: 5
+            periodSeconds: 60
+            timeoutSeconds: 5
+          securityContext:
+            # The sysfs file is writable by root only. No capability is needed.
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: sys
+              mountPath: /host/sys
+      volumes:
+        - name: sys
+          hostPath:
+            path: /sys
+            type: Directory
