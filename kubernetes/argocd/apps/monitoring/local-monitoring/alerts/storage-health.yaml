@@ -4,7 +4,8 @@
 #
 # Why it exists: when a disk stops accepting writes, ext4 aborts its journal and
 # turns the filesystem read-only, and it stays that way after the disk returns.
-# On 2026-12-24 a NAS outage did this to t3code's iSCSI volume. The pod stayed
+# On 2026-12-24 losing the network to the NAS for about 200 seconds did this to
+# t3code's iSCSI volume. The pod stayed
 # Running and Ready, and the backups kept succeeding on the frozen data, so
 # nothing fired and a week of work wasn't saved. The upstream filesystem rules
 # only look at writable filesystems (node_filesystem_readonly == 0).

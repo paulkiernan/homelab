@@ -606,7 +606,7 @@ render.
 ## Read-only volume
 
 `HomelabFilesystemReadOnly`, or T3 reporting `SQLITE_IOERR`, means ext4 stopped
-writing after the NAS dropped out. The volume stays read-only until it is fully
+writing after losing its connection to the NAS. The volume stays read-only until it is fully
 unmounted. Deleting the pod alone may not do that, because the replacement
 starts on the same node, so hold it back until the volume detaches:
 
