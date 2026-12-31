@@ -32,7 +32,8 @@ this repository, both are only read here, and nothing in either is generated:
                       (the compute/storage headroom gaps upstream leaves open)
                       argocd-gitops.yaml (whether the repository is still
                       being applied at all), database-backups.yaml (whether
-                      backups are still succeeding) and alerting-health.yaml
+                      backups are still succeeding), storage-health.yaml
+                      (whether a disk has gone read-only) and alerting-health.yaml
                       (whether Grafana can query Prometheus at all, i.e.
                       whether any other alert can fire). Each file's header explains why
                       its rules exist; EXPECTED_HOMELAB_ALERT_RULES pins both
@@ -157,6 +158,7 @@ EXPECTED_HOMELAB_ALERT_RULES = {
     "argocd-gitops.yaml": 7,
     "database-backups.yaml": 1,
     "alerting-health.yaml": 1,
+    "storage-health.yaml": 1,
 }
 
 # What a rule does when its query fails, as opposed to returning no data. Every

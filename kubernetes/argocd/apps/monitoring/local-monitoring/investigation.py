@@ -134,6 +134,8 @@ STORAGE = [
            D, "Check the array and member health before maintenance.", "NodeRAIDDegraded"),
     Signal(10, "Failed RAID members", f'node_md_disks{{{HOST},state="failed"}}', D,
            "Confirm which array member failed and verify backup status.", "NodeRAIDDiskFailure"),
+    Signal(11, "Read-only filesystems", f'max by(instance,device) (node_filesystem_readonly{{{HOST},fstype=~"xfs|ext4"}})', D,
+           "1 means writes are failing. Check the NAS and the node's kernel log.", thresholds=(1,)),
 ]
 
 NETWORK = [
