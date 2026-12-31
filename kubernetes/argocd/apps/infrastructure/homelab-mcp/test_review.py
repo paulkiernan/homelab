@@ -29,6 +29,26 @@ class SiteReview(unittest.TestCase):
         container["readinessProbe"]["periodSeconds"] += 1
         self.assertEqual(len(review.compare(self.before, self.after)), 3)
 
+    def test_resources(self):
+        self.pod["containers"][0]["resources"] = {
+            "requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"cpu": 1, "memory": "1Gi"}}
+        self.assertEqual(len(review.compare(self.before, self.after)), 4)
+        # Changing a value that is already set, then removing it.
+        lower = copy.deepcopy(self.after)
+        self.pod["containers"][0]["resources"]["requests"]["cpu"] = "100m"
+        self.assertEqual(len(review.compare(lower, self.after)), 1)
+        del self.pod["containers"][0]["resources"]["requests"]["cpu"]
+        with self.assertRaises(ValueError):
+            review.compare(lower, self.after)
+
+    def test_other_resources(self):
+        for resources in ({"limits": {"nvidia.com/gpu": 1}}, {"claims": [{"name": "device"}]},
+                          {"requests": {"cpu": "0"}}, {"requests": {"cpu": True}},
+                          {"limits": {"memory": "64"}}, {"limits": {"memory": "-1Gi"}}):
+            with self.subTest(resources=resources), self.assertRaises(ValueError):
+                self.pod["containers"][0]["resources"] = resources
+                review.compare(self.before, self.after)
+
     def test_prune(self):
         self.after.popitem()
         with self.assertRaisesRegex(ValueError, "pruning"):
