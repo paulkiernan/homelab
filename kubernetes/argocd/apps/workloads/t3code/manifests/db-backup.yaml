@@ -1,5 +1,5 @@
 ---
-# Nightly snapshot of the agent's home directory to the NAS, kept for 14 days.
+# Nightly snapshot of the agent's home directory to the NAS, kept for 30 days.
 # Same shape as the other db-backup jobs, so the HomelabDatabaseBackupStale
 # alert covers it:
 #   <stamp>/statev2.sqlite  T3's database (threads, projects, settings), a
@@ -104,7 +104,7 @@ spec:
 
                   DATA=/data
                   OUT=/backups
-                  KEEP_DAYS=14
+                  KEEP_DAYS=30
 
                   name=$(date -u +%Y%m%dT%H%M%SZ)
                   snaps=()

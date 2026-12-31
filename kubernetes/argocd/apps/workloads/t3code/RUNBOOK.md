@@ -11,7 +11,7 @@ phone app, the T3 desktop app, or a browser at
 | Manifests | `manifests/` here, synced by ArgoCD into namespace `agents` |
 | Pod | Deployment `t3code`, 1 replica, Recreate, on `k8s-worker-05` |
 | Home directory | PVC `t3code-home`, 100 Gi thin iSCSI LUN on the NAS (`infrastructure/synology-csi`), mounted at `/home/agent` |
-| Backups | CronJob `db-backup`, 05:25 UTC, to `/volume1/kubernetes-pvs/db-backups/t3code` on the NAS, 14 days |
+| Backups | CronJob `db-backup`, 05:25 UTC, to `/volume1/kubernetes-pvs/db-backups/t3code` on the NAS, 30 days |
 | Access | Tailscale Ingress `t3`; no Traefik, MetalLB or public hostname; T3 Connect locked off |
 | Tasks | `task t3code:shell`, `t3code:pair`, `t3code:sessions`, `t3code:logs`, `t3code:backup`, `t3code:build` |
 
@@ -439,7 +439,7 @@ Every night at 05:25 UTC, the `db-backup` CronJob writes
   everything rebuildable: `node_modules`, virtualenvs, caches, Go modules,
   `.next`, `.turbo`, T3's `tools/` (ACP agents, Chrome) and logs.
 
-Snapshots are pruned after 14 days. The `HomelabDatabaseBackupStale` alert
+Snapshots are pruned after 30 days. The `HomelabDatabaseBackupStale` alert
 fires if 36 hours pass without a success. The NAS also holds the live LUN, so
 these backups protect against corruption, bad upgrades and agents deleting
 things, but not against losing the NAS.
