@@ -4,7 +4,7 @@
 # kube-prometheus, homelab rules from ../alerts/), the delivery target is a
 # homelab decision.
 #
-# ONE Discord contact point, discord-cluster, at $DISCORD_CLUSTER_WEBHOOK_URL.
+# Two contact points use the same Discord channel at $DISCORD_CLUSTER_WEBHOOK_URL.
 # The URL is a secret: Grafana expands the variable from the environment at
 # provisioning time (envValueFrom in ../application.yaml reads it from the
 # SOPS-managed Secret local-monitoring-grafana-alerting, key
@@ -164,6 +164,18 @@ data:
               use_embed_description: true
               title: '{{ template "homelab.title" . }}'
               message: '{{ template "homelab.message" . }}'
+      # Activity notices are events. Do not send a second "resolved" message.
+      - orgId: 1
+        name: discord-t3code
+        receivers:
+          - uid: discord-t3code
+            type: discord
+            disableResolveMessage: true
+            settings:
+              url: $DISCORD_CLUSTER_WEBHOOK_URL
+              use_embed_description: true
+              title: '{{ .CommonAnnotations.chart_name }}'
+              message: '{{ .CommonAnnotations.summary }} {{ .CommonAnnotations.first_check }}'
     policies:
       - orgId: 1
         receiver: discord-cluster
@@ -175,6 +187,12 @@ data:
         group_interval: 5m
         repeat_interval: 4h
         routes:
+          - receiver: discord-t3code
+            object_matchers:
+              - [alertname, "=~", "^HomelabT3(InputRequested|RunCompleted)$"]
+            group_wait: 10s
+            group_interval: 1m
+            repeat_interval: 24h
           - receiver: discord-cluster
             object_matchers:
               - [severity, "=", "info"]

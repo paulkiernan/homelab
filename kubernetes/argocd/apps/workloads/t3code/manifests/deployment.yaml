@@ -23,6 +23,8 @@ spec:
       app: t3code
   template:
     metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: t3code
       labels:
         app: t3code
     spec:
@@ -34,8 +36,8 @@ spec:
       # T3 names the environment after the machine. A fixed hostname keeps the
       # name the apps show ("t3code") the same across restarts.
       hostname: t3code
-      # The only node with the iscsi-tools extension and the Synology CSI node
-      # plugin (infrastructure/synology-csi). amd64, with the most spare CPU.
+      # Keep normal operation off the control plane. The recovery overlay moves
+      # this single writer only after an operator has confirmed detachment.
       nodeSelector:
         kubernetes.io/hostname: k8s-worker-05
       imagePullSecrets:
@@ -57,7 +59,7 @@ spec:
         - name: t3code
           # Built by hand in the private t3code-image repository. The digest
           # decides what runs; the tag is only a label. RUNBOOK.md, "Upgrading".
-          image: ghcr.io/paulkiernan/t3code-image:0.1.17-2@sha256:bd8c97a23d57ff37d7e8b9449ad2d9da364206741c76ccd3d0f863b4b40045d0
+          image: &serverImage ghcr.io/paulkiernan/t3code-image:0.1.17-2@sha256:bd8c97a23d57ff37d7e8b9449ad2d9da364206741c76ccd3d0f863b4b40045d0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -168,7 +170,32 @@ spec:
             # - name: anthropic-console
             #   mountPath: /run/secrets/anthropic-console
             #   readOnly: true
+        # Same image as the server. Bypass the entrypoint and ignore user site packages.
+        - name: activity
+          image: *serverImage
+          command: [/usr/bin/python3, -I, -B, /exporter/activity.py]
+          ports:
+            - name: metrics
+              containerPort: 9187
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: home
+              mountPath: /data
+              readOnly: true
+            - name: activity
+              mountPath: /exporter
+              readOnly: true
       volumes:
+        - name: activity
+          configMap:
+            name: t3code-activity
         - name: mcp-client
           configMap:
             name: homelab-mcp-client

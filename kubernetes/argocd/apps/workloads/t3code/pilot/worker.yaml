@@ -1,0 +1,188 @@
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: t3code-worker-home
+  namespace: agents
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: synology-iscsi
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t3code-worker
+  namespace: agents
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: t3code-worker
+  template:
+    metadata:
+      labels:
+        app: t3code-worker
+    spec:
+      hostname: t3code-worker
+      serviceAccountName: t3code
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      affinity:
+        nodeAffinity:
+          # Never occupy the primary's node, even when it is down.
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [k8s-worker-05]
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+        # This DaemonSet follows the iSCSI node plugin allowlist. Only the
+        # control plane qualifies today. Check headroom before opting in.
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - namespaces: [synology-csi]
+              labelSelector:
+                matchLabels:
+                  app: iscsi-recovery-timeout
+              topologyKey: kubernetes.io/hostname
+      imagePullSecrets:
+        - name: dockerconfigjson-github-com
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: t3code
+          image: replaced-by-kustomize.invalid/t3code
+          ports:
+            - name: http
+              containerPort: 3773
+          env:
+            - name: T3CODE_TELEMETRY_ENABLED
+              value: "false"
+          startupProbe:
+            httpGet: &health
+              path: /.well-known/t3/environment
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: "1", memory: 2Gi}
+            limits: {cpu: "1", memory: 2Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: home
+              mountPath: /home/agent
+            - name: tmp
+              mountPath: /tmp
+              subPath: tmp
+            - name: tmp
+              mountPath: /var/tmp
+              subPath: var-tmp
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: t3code-worker-home
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t3code-worker
+  namespace: agents
+spec:
+  selector:
+    app: t3code-worker
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: t3code-worker
+  namespace: agents
+  annotations:
+    tailscale.com/hostname: t3-worker
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: t3code-worker
+      port:
+        number: 80
+  tls:
+    - hosts: [t3-worker]
+---
+# Namespace default-deny still applies. No diagnostics, app or primary access.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3code-worker
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      app: t3code-worker
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/parent-resource-ns: agents
+              tailscale.com/parent-resource: t3code-worker
+      ports:
+        - port: 3773
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]

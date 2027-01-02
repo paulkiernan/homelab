@@ -159,6 +159,7 @@ EXPECTED_HOMELAB_ALERT_RULES = {
     "database-backups.yaml": 1,
     "alerting-health.yaml": 1,
     "storage-health.yaml": 1,
+    "t3code.yaml": 2,
 }
 
 # What a rule does when its query fails, as opposed to returning no data. Every
@@ -299,7 +300,7 @@ INTEGRATION_JOB_PREFIX = "integrations/"
 # rules that silently match nothing.
 # Every other non-integration job value (kubelet, node-exporter, apiserver, …)
 # still dies.
-LOCAL_JOB_VALUES = frozenset({"prometheus", "argocd-metrics"})
+LOCAL_JOB_VALUES = frozenset({"prometheus", "argocd-metrics", "t3code-activity"})
 # Grafana's `$value` is a formatted string; the template functions that consume
 # it (humanize, humanizePercentage, humanizeDuration) want the float from
 # `$values.<refId>.Value`. The lookahead keeps an existing `$values…` intact.

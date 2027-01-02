@@ -29,8 +29,13 @@ resources:
   - networkpolicy.yaml
   - app-checks.yaml
   - db-backup.yaml
+  - activity.yaml
 configMapGenerator:
   - name: homelab-mcp-client
     namespace: agents
     files:
       - mcp.py
+  - name: t3code-activity
+    namespace: agents
+    files:
+      - activity.py
