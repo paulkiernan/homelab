@@ -36,6 +36,16 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 
 ## Development Workflow
 
+### T3 Code delegation
+
+From the primary T3 conversation, proactively delegate independent research, implementation, testing and review tasks
+when parallel work would save time. Choose what to delegate without asking for confirmation each time.
+Prefer a reachable linked T3 worker with the right project, tools and access. Continue locally if none is suitable.
+
+Use a separate worktree for parallel edits. Give the worker the relevant commit or patch and a clear scope.
+Never send credentials or private data in a delegated task. Respect the worker's approval settings and any task-specific user instructions.
+Keep coordination, verification, final integration and the response to the user in the primary conversation.
+
 ### Commit messages
 
 Every commit is a [Conventional Commit](https://www.conventionalcommits.org/): `type(scope): subject`, with `feat`, `fix`, `chore`, `ci`, `docs`, `refactor` or `test`
