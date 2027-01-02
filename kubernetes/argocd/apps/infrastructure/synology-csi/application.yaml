@@ -10,17 +10,15 @@
 # (ReadWriteOnce), and DSM shows it as a LUN, not as browsable files.
 #
 # Requirements outside this app:
-#   - Talos: the siderolabs/iscsi-tools extension (schematics/nuc.yaml). Only
-#     k8s-leader-01 and k8s-worker-05 run it so far, so the node plugin is
-#     pinned to them; add a node to the list below, and to
-#     manifests/iscsi-recovery-timeout.yaml, after `task talos:upgrade` puts it
-#     on the new schematic.
+#   - Keep the existing amd64 nodes and admit only the named Pis with
+#     the Talos iSCSI label. Match manifests/iscsi-recovery-timeout.yaml.
+#     See bootstrap/talos/README.md for the upgrade and label order.
 #   - DSM: SAN Manager installed, and a dedicated admin user for the driver
 #     with 2-step verification off. Its login and DSM's CA certificate go in
 #     manifests/client-info.sops.yaml.
 #
 # Chart: deploy/helm in the upstream repo (not published to a Helm repo), at
-# the same tag as the image. v1.3.1, because the v1.4.0 image was never pushed
+# v1.4.1. The plugin stays on v1.3.1 because the v1.4.0 image was never pushed
 # to Docker Hub. v1.2.1+ can call Talos's iscsiadm by absolute path through
 # --chroot-dir=/host (the chart default) and --iscsiadm-path below. The chart's
 # `helm.sh/hook: test` PVC and Job are never created: ArgoCD ignores hooks it
@@ -62,6 +60,13 @@ spec:
                           values:
                             - k8s-leader-01
                             - k8s-worker-05
+                    - matchExpressions:
+                        - key: kubernetes.io/hostname
+                          operator: In
+                          values: [k8s-worker-01, k8s-worker-02, k8s-worker-03, k8s-worker-04]
+                        - key: homelab.local/iscsi
+                          operator: In
+                          values: ["true"]
             # Where the iscsi-tools extension puts iscsiadm on the Talos host.
             extraArgs:
               - --iscsiadm-path=/usr/local/sbin/iscsiadm

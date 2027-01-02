@@ -1,28 +1,26 @@
 ---
-# Separate from the primary and from the previous opt-in iSCSI pilot claim.
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: t3code-worker-local
-  namespace: agents
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: openebs-hostpath
-  resources:
-    requests:
-      storage: 8Gi
----
+# Each ordinal owns a stable DNS name and its own retained Synology LUN.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: t3code-worker
   namespace: agents
 spec:
-  replicas: 1
-  strategy:
-    type: Recreate
+  serviceName: t3code-worker
+  replicas: 3
+  podManagementPolicy: Parallel
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  volumeClaimTemplates:
+    - metadata:
+        name: home
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: synology-iscsi
+        resources:
+          requests:
+            storage: 8Gi
   selector:
     matchLabels:
       app: t3code-worker
@@ -33,32 +31,38 @@ spec:
       annotations:
         kubectl.kubernetes.io/default-container: t3code
     spec:
-      hostname: t3code-worker
       serviceAccountName: t3code
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 60
       nodeSelector:
         kubernetes.io/os: linux
+        homelab.local/iscsi: "true"
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: kubernetes.io/arch
-                    operator: In
-                    values: [arm64, amd64]
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-                  # Keep off the leader, the smallest Pi and the primary.
+                  # Leave the smallest Pi, primary and control plane free.
                   - key: kubernetes.io/hostname
-                    operator: NotIn
-                    values: [k8s-leader-01, k8s-worker-04, k8s-worker-05]
+                    operator: In
+                    values: [k8s-worker-01, k8s-worker-02, k8s-worker-03]
+        # Prefer a Pi per worker. Allow a second worker on a healthy Pi
+        # with spare capacity when another is drained.
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: t3code-worker
+                topologyKey: kubernetes.io/hostname
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       initContainers:
@@ -167,9 +171,6 @@ spec:
         - name: runtime
           emptyDir:
             sizeLimit: 2Gi
-        - name: home
-          persistentVolumeClaim:
-            claimName: t3code-worker-local
         - name: tmp
           emptyDir:
             sizeLimit: 1Gi

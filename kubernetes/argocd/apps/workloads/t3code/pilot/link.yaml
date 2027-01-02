@@ -23,16 +23,18 @@ spec:
   issuerRef:
     name: t3-worker
     kind: Issuer
-  commonName: t3code-worker.agents.svc.cluster.local
+  commonName: t3code-worker-0.t3code-worker.agents.svc.cluster.local
   dnsNames:
-    - t3code-worker.agents.svc.cluster.local
+    - t3code-worker-0.t3code-worker.agents.svc.cluster.local
+    - t3code-worker-1.t3code-worker.agents.svc.cluster.local
+    - t3code-worker-2.t3code-worker.agents.svc.cluster.local
   isCA: false
   usages: [digital signature, server auth]
   privateKey:
     algorithm: ECDSA
     size: 256
     rotationPolicy: Always
-  # Restart both servers at renewal to reload the leaf (see RUNBOOK).
+  # Restart the primary and workers at renewal to reload the leaf (see RUNBOOK).
   duration: 17520h
   renewBefore: 720h
 ---
@@ -42,14 +44,16 @@ metadata:
   name: t3code-worker
   namespace: agents
 spec:
+  # Each link targets the pod FQDN directly on 8443, never the pooled name.
+  clusterIP: None
   selector:
     app: t3code-worker
   ports:
     - name: https
-      port: 443
-      targetPort: https
+      port: 8443
+      targetPort: 8443
 ---
-# Cilium enforces the destination pod port after Service translation.
+# Permit only the primary to initiate connections to worker proxies.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

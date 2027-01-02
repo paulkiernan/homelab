@@ -44,30 +44,13 @@ tasks:
         sh: kubectl -n {{.T3_NAMESPACE}} get {{.T3_DEPLOYMENT}}
 
   worker-link:
-    desc: Link the worker from the primary with T3 approval-required access (trusted workstation)
+    desc: Link all three T3 workers or just worker=0, 1 or 2 (trusted workstation)
     preconditions:
       - sh: command -v kubectl && command -v jq
         msg: Install kubectl and jq
-    cmd: |
-      set -euo pipefail
-      url=https://t3code-worker.agents.svc.cluster.local
-      primary() {
-        kubectl -n agents exec -i deploy/t3code -c t3code -- t3 environment "$@"
-      }
-      # Never print a pairing code or put one in kubectl arguments or Git.
-      current=$(primary list --json </dev/null)
-      if ! printf '%s' "$current" | jq -e --arg url "$url" 'any(.[]; .urls | index($url) != null)' >/dev/null; then
-        kubectl -n agents exec deploy/t3code-worker -c t3code -- \
-          t3 auth pairing create --label primary --base-url "$url" --ttl 2m --json |
-          jq -er --arg url "$url" 'select(.credential | length > 0) | $url + " " + .credential' |
-          primary link --from - --access approval-required
-      fi
-      primary list --json </dev/null | jq -er --arg url "$url" '
-        .[] | select(.urls | index($url)) |
-        if .status == "reachable" and .access == "approval-required"
-        then "Primary → worker reachable (approval-required)"
-        else error("Existing worker link is unreachable or has unexpected permissions. Inspect t3 environment list.")
-        end'
+    env:
+      T3_WORKER: '{{.worker | default "all"}}'
+    cmd: bash {{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code/worker-link.sh
 
   sessions:
     desc: List the devices and browsers paired with T3 Code
