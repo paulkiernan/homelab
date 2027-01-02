@@ -29,7 +29,8 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 ## Services Hosted
 
 - **Immich**: Photo management and backup server
-- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code and Pi) at <https://t3.border-enigmatic.ts.net>, tailnet only; image built from `images/t3code`; setup and operations in its RUNBOOK.md
+- **T3 Code** (`workloads/t3code`, namespace `agents`): always-on coding-agent server (Claude Code and Pi) at <https://t3.border-enigmatic.ts.net>, tailnet only;
+  image built by hand in the private `t3code-image` repository and deployed by digest; setup and operations in its RUNBOOK.md
 - **Personal websites**: disconnect, paulynomial-index, gibson, taqueria-bonjour
 - **Dashboard**: Hajimari
 
@@ -80,6 +81,7 @@ task --list
 - `task t3code:backup` - Back up T3's database and home now, before an upgrade
 - `task t3code:check-app -- home [--preview]` - Check the deployed Home UI over HTTPS from T3 or open its local GET/HEAD preview after sync
 - `task t3code:check-app-test` - Test the app routing rules and preview offline
+- `task t3code:metrics -- cluster` or `task t3code:metrics -- couchdb [15m|1h|6h]` - Read fixed Grafana data source metrics from T3. Use `-- --help` for all targets. Null means unknown.
 - `task t3code:diagnostics-test` - Run offline MCP tests without credentials
 - `task t3code:review-sites` - Compare committed public-site manifests to fetched `origin/main` and test the rollout policy
 - `task t3code:diagnostics-status -- <app> [merge-sha]` - Check live revision and rollout from T3 without an admin credential

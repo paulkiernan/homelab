@@ -72,14 +72,6 @@ tasks:
         echo "Still running after 15 minutes: kubectl -n {{.T3_NAMESPACE}} logs job/$job" >&2
         exit 1
 
-  build:
-    desc: Build the T3 Code image locally (linux/amd64, about 3 GB of Docker disk with its cache)
-    dir: "{{.ROOT_DIR}}/images/t3code"
-    cmd: docker buildx build --platform linux/amd64 --load -t t3code:local .
-    preconditions:
-      - msg: Docker is not running
-        sh: docker info
-
   check-app:
     desc: Check a deployed tailnet UI from T3 (-- home [--preview])
     dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code"
@@ -110,6 +102,14 @@ tasks:
     preconditions:
       - msg: kubectl and the workstation kubeconfig are required
         sh: command -v kubectl && test -f "{{.KUBECONFIG_FILE}}"
+
+  metrics:
+    desc: Read Grafana's Prometheus metrics from T3 (-- cluster or -- <workload> [15m|1h|6h])
+    dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/infrastructure/homelab-mcp"
+    cmd: python3 -B metrics.py {{.CLI_ARGS}}
+    preconditions:
+      - msg: Run inside T3 with the mounted diagnostics client
+        sh: test -r /opt/homelab-mcp/mcp.py
 
   diagnostics-status:
     desc: Verify ArgoCD and deployment readiness inside T3 for a site and optional merge SHA
