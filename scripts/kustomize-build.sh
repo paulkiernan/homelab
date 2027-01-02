@@ -19,14 +19,25 @@ fi
 
 failed=0
 for dir in "$@"; do
-    if ! output=$(kustomize build "${dir}" 2>&1 >/dev/null); then
+    # When a remote resource download fails, Kustomize tries the raw URL
+    # as a Git repository. Even a transient outage can then look like a 404.
+    for delay in 5 15 0; do
+        if output=$(kustomize build "${dir}" 2>&1 >/dev/null); then
+            break
+        fi
+        if [[ $delay -gt 0 && $output == *"git fetch "*"https://raw.githubusercontent.com/"* ]]; then
+            echo "Remote resource download failed in $dir. Retrying in ${delay}s." >&2
+            sleep "$delay"
+            continue
+        fi
         if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
             echo "::error file=${dir}/kustomization.yaml::kustomize build failed: ${output//$'\n'/ }"
         else
             echo "ERROR: ${dir}: ${output}"
         fi
         failed=1
-    fi
+        break
+    done
 done
 
 if [[ "${failed}" -eq 1 ]]; then
