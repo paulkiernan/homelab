@@ -52,7 +52,7 @@ jobs:
           configurationFile: .github/renovate.json5
           # Pinned, so the renovate-config CI job validates against the same
           # version. Renovate updates it in a weekly PR.
-          renovate-version: 45.30.3
+          renovate-version: 45.61.2
           token: ${{ secrets.RENOVATE_TOKEN }}
         env:
           LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
