@@ -113,3 +113,23 @@ the 30-second notification group wait can add together on a failed render.
 
 To stop capture while keeping alerts and links, set
 `unified_alerting.screenshots.capture` to false in `application.yaml` via GitOps.
+
+## T3 Code capacity
+
+The T3 Code dashboard adds agent activity and remaining capacity alongside
+the existing cluster overview. These are screenshots from local Grafana
+12.2 with synthetic Prometheus data. The host names and usage are examples.
+
+| View | Existing capacity dashboard | New T3 Code dashboard |
+| --- | --- | --- |
+| Desktop | [Request percentages](docs/t3-desktop-before.png) | [Activity](docs/t3-desktop.png) and [remaining capacity](docs/t3-desktop-nodes.png) |
+| Phone | [Request percentages](docs/t3-phone-before.png) | [Activity and input requests](docs/t3-phone.png) |
+
+See the [T3 runbook](../../workloads/t3code/RUNBOOK.md#capacity-and-notifications)
+for scrape checks and notification timing. To retire the notices, add
+`HomelabT3RunCompleted` and `HomelabT3InputRequested` to `deleteRules`
+in `tombstones.yaml` inside the notification ConfigMap with `orgId: 1`.
+Remove their source and generator entry, regenerate and verify both rules
+are gone. Remove the dedicated route and receiver and tombstone contact
+point UID `discord-t3code` under `deleteContactPoints`. Leave the shared
+cluster webhook secret and the default receiver intact.

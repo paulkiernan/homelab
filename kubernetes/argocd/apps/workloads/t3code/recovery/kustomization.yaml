@@ -1,0 +1,17 @@
+---
+# Cold recovery only. Fence the original writer and check LUN detachment first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../manifests
+patches:
+  - target:
+      kind: Deployment
+      name: t3code
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/nodeSelector/kubernetes.io~1hostname
+        value: k8s-leader-01
+      - op: add
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "2"

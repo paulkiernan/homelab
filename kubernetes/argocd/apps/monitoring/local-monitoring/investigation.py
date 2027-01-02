@@ -251,8 +251,51 @@ MONITORING = [
            "Check ingestion and compaction alongside WAL growth.", unit="bytes"),
 ]
 
+def unrequested(resource):
+    # Keep completed pods out. Join by pod, since request series can lack a node.
+    return (
+        f'max by(node) (kube_node_status_allocatable{{{NODE},resource="{resource}"}}) - '
+        f'sum by(node) (kube_pod_container_resource_requests{{resource="{resource}"}} '
+        '* on(namespace,pod) group_left(node) '
+        f'(max by(namespace,pod,node) (kube_pod_info{{{NODE},node!=""}}) '
+        'and on(namespace,pod) (kube_pod_status_phase{phase=~"Pending|Running"} == 1)))'
+    )
+
+
+T3 = 'namespace="agents",container="t3code"'
+ACTIVITY = 'job="t3code-activity",namespace="agents"'
+FIT = "Allocatable minus regular container requests. Check init containers, overhead, taints, architecture and storage separately."
+T3CODE = [
+    Signal(1, "Primary · active runs", f'max(t3code_active_runs{{{ACTIVITY}}})', "active",
+           "Includes preparing and starting runs. Compare with CPU use and queued work."),
+    Signal(2, "Primary · requests for input", f'max(t3code_pending_requests{{{ACTIVITY}}})', "requests",
+           "Open T3 to review pending approvals, questions or sign-in requests.", thresholds=(1,)),
+    Signal(3, "Primary · time since completion",
+           f'time() - (max(t3code_last_completion_seconds{{{ACTIVITY}}}) > 0)', "elapsed",
+           "Successful runs only. Empty until the first completion.", unit="s"),
+    Signal(4, "Primary · queued and waiting runs",
+           f'{{__name__=~"t3code_(queued|waiting)_runs",{ACTIVITY}}}', "{{__name__}}",
+           "A wait can be for a tool or a provider. Check requests for input before adding capacity."),
+    Signal(5, "Agent CPU use", f'sum by(pod) (rate(container_cpu_usage_seconds_total{{{T3}}}[5m]))', "{{pod}}",
+           "Includes agent subprocesses, builds and the browser.", unit="cores"),
+    Signal(6, "Agent memory working set", f'container_memory_working_set_bytes{{{T3}}}', CTR,
+           "A build or browser can use the remaining memory quickly.", unit="bytes",
+           limit=f'kube_pod_container_resource_limits{{{T3},resource="memory"}}'),
+    Signal(7, "Idle CPU by host", f'sum by(instance) (rate(node_cpu_seconds_total{{{HOST},mode="idle"}}[5m]))',
+           H, "Idle core equivalents over five minutes. Check peak hours before moving work.", unit="cores", low_bad=True),
+    Signal(8, "Available memory by host", f'node_memory_MemAvailable_bytes{{{HOST}}}',
+           H, "Compare low points with the proposed environment memory limit.", unit="bytes", low_bad=True),
+    Signal(9, "CPU left after requests", unrequested("cpu"), "{{node}}", FIT, unit="cores", low_bad=True),
+    Signal(10, "Memory left after requests", unrequested("memory"), "{{node}}", FIT, unit="bytes", low_bad=True),
+    Signal(11, "Agent readiness", f'kube_pod_status_ready{{namespace="agents",condition="true"}} and on(namespace,pod) kube_pod_container_info{{{T3}}}', "{{pod}}",
+           "Zero means the pod is unready. Check deployment and storage events."),
+    Signal(12, "Agent restarts · 1 hour", f'increase(kube_pod_container_status_restarts_total{{{T3}}}[1h])',
+           "{{pod}}", "Check previous logs and the last termination reason.", bars=True),
+]
+
 # Dashboard slug, title, ordered panels. Panel numbers never depend on list order.
 BOARDS = {
+    "t3code": ("T3 Code capacity", T3CODE),
     "pods": ("Pod failures", PODS),
     "rollouts": ("Workload rollouts", CONTROLLERS),
     "backups": ("Backups and jobs", BACKUPS),

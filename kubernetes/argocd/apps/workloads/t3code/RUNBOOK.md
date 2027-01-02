@@ -9,7 +9,7 @@ phone app, the T3 desktop app, or a browser at
 | --- | --- |
 | Image | Private repository `paulkiernan/t3code-image` (Dockerfile, entrypoint, managed policy), built by hand into private `ghcr.io/paulkiernan/t3code-image` and deployed by digest |
 | Manifests | `manifests/` here, synced by ArgoCD into namespace `agents` |
-| Pod | Deployment `t3code`, 1 replica, Recreate, on `k8s-worker-05` |
+| Pod | Deployment `t3code`, 1 replica, Recreate, normally on `k8s-worker-05` |
 | Home directory | PVC `t3code-home`, 100 Gi thin iSCSI LUN on the NAS (`infrastructure/synology-csi`), mounted at `/home/agent` |
 | Backups | CronJob `db-backup`, 05:25 UTC, to `/volume1/kubernetes-pvs/db-backups/t3code` on the NAS, 30 days |
 | Access | Tailscale Ingress `t3`; no Traefik, MetalLB or public hostname; T3 Connect locked off |
@@ -18,20 +18,20 @@ phone app, the T3 desktop app, or a browser at
 ## How it is locked down
 
 Agents and the browser share an identity, storage and network access.
-Every process in the pod can use the GitHub login and the
+Every process in the main container can use the GitHub login and the
 [read-only diagnostics pilot](../../infrastructure/homelab-mcp/RUNBOOK.md).
 Keep deployment authority and administrative credentials outside this pod.
 
 - **No direct Kubernetes API access.** The pod has its own ServiceAccount with no token
   mounted and no RBAC. The image and the PVC have no kubeconfig.
-- **No privileges.** The pod runs as UID/GID 1000 (`agent`) with
+- **No privileges.** The primary pod runs as UID/GID 1000 (`agent`) with
   `runAsNonRoot`. It drops ALL capabilities and sets
   `allowPrivilegeEscalation: false` and RuntimeDefault seccomp. The root
   filesystem is read-only; only the home directory, `/tmp`, `/var/tmp` and
   `/dev/shm` are writable.
 - **Network.** In the `agents` namespace everything is denied unless a policy
   allows it:
-  - Inbound: only the Tailscale operator's proxy for this namespace, on port 3773.
+  - Inbound: the Tailscale proxy on port 3773 and the monitoring namespace’s Alloy metrics collector on 9187.
   - Outbound: CoreDNS, the public internet, the diagnostics service over mutual
     TLS on TCP 8443 and [approved app proxies](#checking-deployed-apps) on TCP 443.
   - Denied outbound: 10/8, 172.16/12, 192.168/16 (LAN, NAS, nodes, router),
@@ -71,7 +71,7 @@ include `t3code-image`: whoever can change that image controls everything here.
 
 ## Sizing
 
-The pod requests 1 CPU and 3 Gi of memory, with a 6 Gi memory limit and no CPU
+The main container requests 1 CPU and 3 Gi of memory, with a 6 Gi memory limit and no CPU
 limit. That covers T3 (~300 MB) plus 2–3 agent sessions (300–600 MB each with
 their tool processes) plus Chrome with a few tabs (300–800 MB), with room for
 builds and tests.
@@ -81,6 +81,109 @@ builds and tests.
 - No CPU limit, because throttling an agent mid-build only makes it slower.
 - `/dev/shm` (1 Gi, in memory) counts against the memory limit.
 - `/tmp` and `/var/tmp` share an 8 Gi `emptyDir` on the node's disk.
+
+## Capacity and notifications
+
+Open **Kubernetes → Homelab / T3 Code capacity** in local Grafana
+(UID `homelab-t3code`). Select a busy day. Compare the **minimum** idle
+cores and available memory with CPU and memory left after requests.
+Instance filters host activity, Node filters scheduling estimates.
+These estimates omit init containers and pod overhead. Confirm actual
+requests and taints with `kubectl describe node` before placing more work.
+See the [desktop and phone examples](../../monitoring/local-monitoring/ALERTS.md#t3-code-capacity).
+An empty graph means unknown. The primary also needs 10m CPU and 32 MiB
+for the activity exporter, capped at 100m and 64 MiB.
+
+The first four panels and both notifications cover only the primary.
+Agent CPU, memory, readiness and restarts include the optional worker.
+The sidecar reads the [v0.1.17 projections](https://github.com/pingdotgg/t3code/blob/v0.1.17/packages/contracts/src/orchestrationV2.ts)
+through SQLite in read-only mode on the same node. The home mount is
+read-only, but the exporter can read its contents. It returns five numbers
+on `/metrics`. Never add message text, repository names, thread IDs or tokens.
+Grafana uses its existing cluster Discord secret. Anyone in that channel can
+infer activity times. No webhook is passed to T3.
+
+- After a minute of pending requests, review approvals, questions or sign-in prompts in T3.
+- A successful run in the last three minutes triggers a completion notice.
+  Completions in a continuous burst share a notice. A run can be one turn of a
+  longer task. No recovery message is sent. Offline periods can miss events.
+- After sync, check `up{job="t3code-activity",namespace="agents"}` is 1 and the
+  four run panels populate after a completed run. Verify the Alloy pod label
+  `app.kubernetes.io/name=alloy-metrics` and ServiceMonitor target if missing.
+  A 503 means the database, WAL or schema could not be read. Check compatibility
+  after T3 upgrades. The age graph stays empty until the first completion.
+
+Before merging, run `task t3code:capacity-test` and regenerate monitoring assets
+as described in [the alert guide](../../monitoring/local-monitoring/ALERTS.md).
+Merging the default configuration restarts the primary once. Wait for idle
+threads and take `task t3code:backup` first. Check the server and activity
+containers are both Ready after Argo CD sync. For a failed rollout, revert
+the exporter changes through a reviewed PR and verify the original one-container
+pod is Ready. Follow the [alert rollback steps](../../monitoring/local-monitoring/ALERTS.md#t3-code-capacity)
+before removing the Grafana rules.
+
+## Second environment pilot
+
+The default Argo CD source ends in `/manifests`. Only the selected source
+is deployed. The pilot keeps every primary resource intact and adds a
+separate T3 server, 20 GiB RWO claim and Tailscale address. The worker gets
+no primary GitHub token, diagnostics certificate, app proxies or home.
+Treat this as disposable. The nightly backup covers only the primary.
+Use a public test repo and a separate provider sign-in. Leave browser
+testing on the primary because this pilot keeps the browser sandbox enabled.
+
+1. Check the dashboard and `kubectl -n synology-csi get pods -o wide`.
+   The worker requires amd64 and a colocated iSCSI recovery DaemonSet pod.
+   It excludes the primary host and prefers non-control-plane nodes. Only
+   the control plane qualifies today. Leave the pilot off unless a full core
+   and 2 GiB are spare through peak usage with room for system services.
+   These are both requests and limits. No new hardware is provisioned.
+2. In a reviewed PR change only the source suffix in this app's
+   `application.yaml` from `/manifests` to `/pilot`. Check tailnet grants for
+   the new device before use. After auto-sync, verify
+   `kubectl -n agents get pods,pvc,ingress -o wide`. Expect distinct nodes,
+   two bound claims and two private addresses. If Pending, check scheduling
+   events instead of weakening affinity or increasing privileges.
+3. From a trusted workstation pair the second environment directly.
+   Keep the one-use link on the device. Do not copy the primary's credentials.
+
+   ```sh
+   task t3code:pair T3_DEPLOYMENT=deploy/t3code-worker T3_URL=https://t3-worker.border-enigmatic.ts.net label=pilot
+   task t3code:shell T3_DEPLOYMENT=deploy/t3code-worker
+   ```
+
+4. Add the same Git remote and provider to both environments. On web or
+   desktop enable [Settings → Environments → Load balancing](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/remote-access.md#balance-new-threads-across-machines).
+   Start with the worker set to **Less often**. Run `hostname` and
+   `git status --short` in a separate worktree on each machine, then start an
+   automatic thread and check placement. A phone can select the paired
+   environment directly. No server-to-server access is opened. Running threads
+   stay on their host. Carry changes between hosts with Git.
+5. To stop taking work, select **Manual only**. Finish or export work, log out
+   and revoke worker pairings. Revert the path to `/manifests` via PR. Check
+   the worker pod and ingress disappear. Pruning the worker claim is disabled
+   to protect data. Expect it to remain OutOfSync until deliberately retained
+   in Git or retired by an administrator. Its NAS LUN has Retain policy.
+
+## Recover the primary on another host
+
+Use this only for loss of the primary node with a healthy NAS. Keep one
+writer. Never force-detach a potentially live iSCSI session.
+
+1. Retire the pilot first. Confirm control-plane capacity for the primary
+   including its 6 GiB memory limit. Verify Synology CSI is healthy there.
+2. Via PR set the primary Deployment replicas to zero. Wait for auto-sync.
+   Verify no T3 or backup pods remain with `kubectl -n agents get pods -o wide`.
+   If the node is unreachable, power it off or otherwise fence it before
+   proceeding. Confirm the old attachment is gone with
+   `kubectl get volumeattachment` and verify the session in SAN Manager.
+3. In the next PR restore one replica and switch the source suffix to
+   `/recovery`. It moves the same primary claim and caps server CPU at two
+   cores. The backup follows the primary by affinity. Confirm one Ready
+   pod on the alternate node, the original claim, existing threads and a
+   successful backup. Stop if the mount is read-only or attachment is ambiguous.
+4. To return, repeat the stop and detach checks before restoring
+   `/manifests` with one replica. Never run both sources as separate apps.
 
 ## Before the first deploy
 

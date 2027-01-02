@@ -1,0 +1,31 @@
+---
+# Keep labels stable across pod replacements. No names or thread IDs in Discord.
+groups:
+  - name: homelab-t3code
+    rules:
+      - alert: HomelabT3InputRequested
+        expr: max(t3code_pending_requests{job="t3code-activity",namespace="agents"}) > 0
+        for: 1m
+        labels:
+          severity: info
+          service: t3code
+        annotations:
+          __dashboardUid__: homelab-t3code
+          __panelId__: "2"
+          chart_name: T3 Code needs input
+          summary: T3 Code is waiting for approval or input.
+          first_check: Open the primary environment to review requests.
+      - alert: HomelabT3RunCompleted
+        # Hold the event across a scrape, a 60s evaluation and notification grouping.
+        expr: |
+          (time() - max(t3code_last_completion_seconds{job="t3code-activity",namespace="agents"})) >= 0
+          and (time() - max(t3code_last_completion_seconds{job="t3code-activity",namespace="agents"})) < 180
+        labels:
+          severity: info
+          service: t3code
+        annotations:
+          __dashboardUid__: homelab-t3code
+          __panelId__: "3"
+          chart_name: T3 Code finished work
+          summary: One or more T3 Code runs completed.
+          first_check: Open the primary environment for results.

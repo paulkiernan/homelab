@@ -77,6 +77,11 @@ tasks:
     dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code"
     cmd: python3 -B check_app.py {{.CLI_ARGS}}
 
+  capacity-test:
+    desc: Test the T3 activity exporter and render normal, pilot and recovery configurations offline
+    dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code"
+    cmd: python3 -B -m unittest -v test_capacity
+
   check-app-test:
     desc: Test T3 app policies and preview routing offline
     dir: "{{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code"
