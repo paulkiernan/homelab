@@ -95,7 +95,7 @@ An empty graph means unknown. The primary also needs 10m CPU and 32 MiB
 for the activity exporter, capped at 100m and 64 MiB.
 
 The first four panels and both notifications cover only the primary.
-Agent CPU, memory, readiness and restarts include the optional worker.
+Agent CPU, memory, readiness and restarts include the optional workers.
 The sidecar reads the [v0.1.17 projections](https://github.com/pingdotgg/t3code/blob/v0.1.17/packages/contracts/src/orchestrationV2.ts)
 through SQLite in read-only mode on the same node. The home mount is
 read-only, but the exporter can read its contents. It returns five numbers
@@ -121,6 +121,107 @@ containers are both Ready after Argo CD sync. For a failed rollout, revert
 the exporter changes through a reviewed PR and verify the original one-container
 pod is Ready. Follow the [alert rollback steps](../../monitoring/local-monitoring/ALERTS.md#t3-code-capacity)
 before removing the Grafana rules.
+
+## Disposable workers on ARM64 and amd64
+
+Pick **one** source path for the existing Argo CD Application. Leave
+`/manifests` selected for the primary alone. Select `/ephemeral` for the
+primary plus two disposable Codex environments. The existing `/pilot` is a
+different option for a persistent second home. Never deploy these as
+independent Argo CD apps because they include the same primary resources.
+
+### What survives
+
+| Environment | Home | After pod replacement |
+| --- | --- | --- |
+| Primary | 100 GiB Synology iSCSI claim | Same identity and work after reattachment |
+| Persistent pilot | Its own 20 GiB Synology iSCSI claim | Same identity and work, outside the nightly backup |
+| Each disposable worker | Its own 4 GiB local `emptyDir` | Same address, fresh identity, no files or logins |
+
+[ReadWriteOnce](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
+permits one writable **node per volume**. The primary and backup pods can
+mount the same claim on the same node. The backup uses SQLite's online backup
+API. Another claim can use another node at the same time. T3 requires a single
+server per state directory even on one node. Never share the primary's home
+with a worker. Our iSCSI class retains LUNs after claim deletion, so provisioning
+one for every short-lived pod would leave storage to clean up on the NAS.
+
+The StatefulSet gives each worker a distinct address and port 3773 backend.
+It creates **no PVCs**. [Local emptyDir volumes](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir)
+survive an individual container restart. Eviction, deletion or loss of a pod
+discards threads, authentication and unpushed work. Save results to Git or
+export them before ending a session. Don't use these for unattended jobs
+that must survive interruptions.
+
+### Placement and startup
+
+- Kubernetes places each worker on a different Linux worker, including Pi 4
+  nodes, preferring to leave the primary's host free. The control plane is
+  excluded. No Talos changes or iSCSI extensions are needed.
+- Each requests 500m CPU, 1 GiB memory and 2 GiB ephemeral storage, capped
+  at 1 CPU, 2 GiB memory and 7 GiB ephemeral storage. Check free disk space
+  and memory at peak load. Local writes consume node disk and can wear flash.
+- Workers have lower priority than normal services and cannot preempt them.
+  If only one node fits, one worker starts and the other stays Pending until
+  capacity is available. A Pending worker may trigger a scheduling alert.
+  This is a fixed pool. It does not scale with queue depth or move active work.
+- The init container downloads about 300 MB per new pod, in addition to the
+  base image on a cold node. It verifies [T3](https://github.com/pingdotgg/t3code/releases/tag/v0.1.17)
+  and [Codex](https://github.com/openai/codex/releases/tag/rust-v0.177.3)
+  against the SHA-256 pins in `ephemeral/install.sh` before unpacking.
+  The runtime is mounted read-only. Update both architecture pins together
+  and check the Node image index contains both platforms. GitHub release
+  outages or checksum failures block new workers. Inspect the install logs
+  and check upstream release digests before changing a pin.
+- Workers get Git, Node, T3 and Codex. Use the primary for its other providers,
+  validation tools and browser. No primary credentials, diagnostics certificate,
+  GitHub token, private image pull secret or Kubernetes API token are mounted.
+  Workers have DNS and public HTTPS egress. Use HTTPS Git remotes. T3 Connect,
+  telemetry and self-updates are disabled. Only the matching Tailscale proxy
+  can connect to each server. No cross-environment agent links are configured.
+
+### Enable, verify and retire
+
+1. Run `task t3code:capacity-test`. Check capacity in Grafana and confirm
+   tailnet access rules for the new devices. In a reviewed PR switch only
+   the source suffix from `/manifests` to `/ephemeral` in `application.yaml`.
+   Wait for auto-sync. On a trusted workstation check the following.
+
+   ```sh
+   kubectl -n argocd get application t3code
+   kubectl -n agents get pods,pvc,ingress -o wide
+   kubectl -n agents logs t3-scratch-0 -c install
+   kubectl -n agents get endpointslices -l kubernetes.io/service-name=t3-scratch-0
+   ```
+
+2. Expect the original primary, no new claims, and one Ready endpoint per
+   scheduled worker. Check the other ordinal too. If Pending, inspect
+   `kubectl -n agents describe pod t3-scratch-1`. Pair each Ready worker
+   privately. Replace both occurrences of `-0` in the pairing command with
+   `-1` for the second device. Use its corresponding pod in the shell command.
+
+   ```sh
+   task t3code:pair T3_DEPLOYMENT=pod/t3-scratch-0 T3_URL=https://t3-scratch-0.border-enigmatic.ts.net label=scratch
+   task t3code:shell T3_DEPLOYMENT=pod/t3-scratch-0
+   # Inside the worker
+   hostname
+   uname -m
+   t3 --version
+   codex --version
+   codex login --device-auth
+   ```
+
+3. Use a public test repository first. Clone it independently on each
+   worker, add it to T3, and check `hostname` in each thread. On web or
+   desktop enable **Settings → Environments → Load balancing** with the
+   same Git remote and provider available on each host. Select environments
+   directly on mobile. Pair and sign in again after replacement.
+4. To retire, set the workers to **Manual only**, finish or export work,
+   sign out of Codex and revoke pairings. Return the source to `/manifests`
+   in a reviewed PR. Check worker pods and ingress disappear and the primary
+   stays Ready. The StatefulSet uses `OnDelete` to avoid replacing active
+   sessions during template updates. Retire and re-enable to refresh both
+   workers after an upgrade.
 
 ## Second environment pilot
 
@@ -170,7 +271,7 @@ testing on the primary because this pilot keeps the browser sandbox enabled.
 Use this only for loss of the primary node with a healthy NAS. Keep one
 writer. Never force-detach a potentially live iSCSI session.
 
-1. Retire the pilot first. Confirm control-plane capacity for the primary
+1. Retire any optional workers first. Confirm control-plane capacity for the primary
    including its 6 GiB memory limit. Verify Synology CSI is healthy there.
 2. Via PR set the primary Deployment replicas to zero. Wait for auto-sync.
    Verify no T3 or backup pods remain with `kubectl -n agents get pods -o wide`.

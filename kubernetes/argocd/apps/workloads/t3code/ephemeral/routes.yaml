@@ -1,0 +1,148 @@
+---
+# Governing Service for the StatefulSet. Client traffic uses only the ordinal Services below.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t3-scratch
+  namespace: agents
+spec:
+  clusterIP: None
+  selector:
+    app: t3-scratch
+  ports:
+    - name: http
+      port: 3773
+      targetPort: http
+---
+# The agents namespace denies everything else. No primary, diagnostic or app grant.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3-scratch
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      app: t3-scratch
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - {protocol: TCP, port: 443}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t3-scratch-0
+  namespace: agents
+spec:
+  selector:
+    statefulset.kubernetes.io/pod-name: t3-scratch-0
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: t3-scratch-0
+  namespace: agents
+  annotations:
+    tailscale.com/hostname: t3-scratch-0
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: t3-scratch-0
+      port:
+        number: 80
+  tls:
+    - hosts: [t3-scratch-0]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3-scratch-0
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      statefulset.kubernetes.io/pod-name: t3-scratch-0
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/parent-resource-ns: agents
+              tailscale.com/parent-resource: t3-scratch-0
+      ports:
+        - {protocol: TCP, port: 3773}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t3-scratch-1
+  namespace: agents
+spec:
+  selector:
+    statefulset.kubernetes.io/pod-name: t3-scratch-1
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: t3-scratch-1
+  namespace: agents
+  annotations:
+    tailscale.com/hostname: t3-scratch-1
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: t3-scratch-1
+      port:
+        number: 80
+  tls:
+    - hosts: [t3-scratch-1]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3-scratch-1
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      statefulset.kubernetes.io/pod-name: t3-scratch-1
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/parent-resource-ns: agents
+              tailscale.com/parent-resource: t3-scratch-1
+      ports:
+        - {protocol: TCP, port: 3773}

@@ -1,0 +1,14 @@
+---
+# Select this source instead of manifests/ to add disposable environments.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../manifests
+  - workers.yaml
+  - routes.yaml
+configMapGenerator:
+  - name: t3-scratch-runtime
+    namespace: agents
+    files:
+      - install.sh
+      - policy.json

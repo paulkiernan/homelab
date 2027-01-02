@@ -1,0 +1,157 @@
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: t3-scratch
+value: -100
+preemptionPolicy: Never
+globalDefault: false
+description: Disposable T3 sessions yield capacity to regular workloads.
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: t3-scratch
+  namespace: agents
+spec:
+  # The ordinal selects an endpoint, not a shared disk. See routes.yaml.
+  replicas: 2
+  serviceName: t3-scratch
+  podManagementPolicy: Parallel
+  # Don't destroy an active workspace just because the runtime pin changes.
+  updateStrategy:
+    type: OnDelete
+  selector:
+    matchLabels:
+      app: t3-scratch
+  template:
+    metadata:
+      labels:
+        app: t3-scratch
+      annotations:
+        kubectl.kubernetes.io/default-container: t3code
+    spec:
+      serviceAccountName: t3code
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      priorityClassName: t3-scratch
+      terminationGracePeriodSeconds: 60
+      nodeSelector:
+        kubernetes.io/os: linux
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values: [amd64, arm64]
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [k8s-leader-01]
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 80
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values: [k8s-worker-05]
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: t3-scratch
+              topologyKey: kubernetes.io/hostname
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: install
+          # Multi-platform index. The full Debian image includes curl, tar, Git and a non-root user.
+          image: &base docker.io/library/node:24.24.0-trixie@sha256:d1ad65ef0c4244223de9fb5fb5752cf756231585484fd1de67e1d66e156ca4c5
+          command: [/bin/sh, /config/install.sh]
+          workingDir: /opt/worker
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 250m, memory: 128Mi, ephemeral-storage: 1Gi}
+            limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 2Gi}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: runtime
+              mountPath: /opt/worker
+      containers:
+        - name: t3code
+          image: *base
+          workingDir: /home/node
+          command: [/usr/local/bin/t3, serve, --host, "0.0.0.0", --port, "3773"]
+          env:
+            - name: HOME
+              value: /home/node
+            - name: T3CODE_TELEMETRY_ENABLED
+              value: "false"
+          ports:
+            - name: http
+              containerPort: 3773
+          startupProbe:
+            httpGet: &health
+              path: /.well-known/t3/environment
+              port: http
+            timeoutSeconds: 5
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi}
+            limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 7Gi}
+          securityContext: *restricted
+          volumeMounts:
+            - name: runtime
+              mountPath: /opt/worker
+              readOnly: true
+            - name: runtime
+              subPath: launcher
+              mountPath: /usr/local/bin/t3
+              readOnly: true
+            - name: runtime
+              subPath: codex
+              mountPath: /usr/local/bin/codex
+              readOnly: true
+            - name: config
+              subPath: policy.json
+              mountPath: /etc/t3code/policy.json
+              readOnly: true
+            - name: home
+              mountPath: /home/node
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: t3-scratch-runtime
+        - name: runtime
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: home
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi

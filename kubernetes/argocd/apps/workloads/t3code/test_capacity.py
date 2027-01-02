@@ -1,5 +1,6 @@
 """Offline contract checks for the exporter and each selectable Argo CD source."""
 
+import json
 import sqlite3
 import subprocess
 import tempfile
@@ -61,7 +62,7 @@ class Capacity(unittest.TestCase):
         base = render("manifests")
         source = yaml.safe_load((ROOT / "application.yaml").read_text())["spec"]["source"]["path"]
         self.assertIn(source, {f"kubernetes/argocd/apps/workloads/t3code/{mode}"
-                               for mode in ("manifests", "pilot", "recovery")})
+                               for mode in ("manifests", "pilot", "recovery", "ephemeral")})
         self.assertNotIn(("Deployment", "t3code-worker"), base)
         main = base["Deployment", "t3code"]["spec"]
         self.assertEqual(main["replicas"], 1)
@@ -112,3 +113,109 @@ class Capacity(unittest.TestCase):
         pod["nodeSelector"]["kubernetes.io/hostname"] = "k8s-leader-01"
         pod["containers"][0]["resources"]["limits"]["cpu"] = "2"
         self.assertEqual(render("recovery"), base)
+
+
+class ScratchWorkers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.resources = render("ephemeral")
+        cls.workers = cls.resources["StatefulSet", "t3-scratch"]["spec"]
+        cls.pod = cls.workers["template"]["spec"]
+
+    def test_unchanged_primary_and_disposable_workers(self):
+        base = render("manifests")
+        self.assertEqual({key: self.resources[key] for key in base}, base)
+        self.assertEqual({key[0] for key in self.resources.keys() - base.keys()},
+                         {"StatefulSet", "PriorityClass", "Service", "Ingress", "NetworkPolicy", "ConfigMap"})
+        self.assertNotIn("volumeClaimTemplates", self.workers)
+        self.assertEqual(self.workers["updateStrategy"]["type"], "OnDelete")
+        self.assertFalse(self.pod["automountServiceAccountToken"])
+        self.assertFalse(self.pod["enableServiceLinks"])
+        self.assertEqual(self.pod["serviceAccountName"], "t3code")
+        volumes = {v["name"]: v for v in self.pod["volumes"]}
+        config = volumes.pop("config")["configMap"]["name"]
+        self.assertEqual(set(volumes), {"runtime", "home", "tmp"})
+        for v in volumes.values():
+            self.assertEqual(set(v), {"name", "emptyDir"})
+            self.assertIn("sizeLimit", v["emptyDir"])
+        data = self.resources["ConfigMap", config]["data"]
+        self.assertIn("sha256sum --check", data["install.sh"])
+        policy = json.loads(data["policy.json"])
+        self.assertFalse(policy["limits"]["connect"])
+        self.assertEqual(policy["limits"]["updates"]["mode"], "off")
+        installer, = self.pod["initContainers"]
+        server, = self.pod["containers"]
+        self.assertEqual(installer["image"], server["image"])
+        self.assertRegex(server["image"], r"@sha256:[a-f0-9]{64}$")
+        self.assertEqual({x["name"] for x in installer["volumeMounts"]}, {"runtime", "config"})
+        for c in (installer, server):
+            self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])
+            self.assertFalse(c["securityContext"]["allowPrivilegeEscalation"])
+            self.assertEqual(c["securityContext"]["capabilities"]["drop"], ["ALL"])
+            self.assertNotIn("envFrom", c)
+            for item in c.get("env", []):
+                self.assertIn(item["name"], ("HOME", "T3CODE_TELEMETRY_ENABLED"))
+                self.assertNotIn("valueFrom", item)
+        for mount in server["volumeMounts"]:
+            if mount["name"] in ("config", "runtime"):
+                self.assertTrue(mount["readOnly"])
+
+    def test_spare_worker_capacity_only(self):
+        self.assertEqual(self.pod["nodeSelector"], {"kubernetes.io/os": "linux"})
+        priority = self.resources["PriorityClass", self.pod["priorityClassName"]]
+        self.assertLess(priority["value"], 0)
+        self.assertEqual(priority["preemptionPolicy"], "Never")
+        required = "requiredDuringSchedulingIgnoredDuringExecution"
+        affinity = self.pod["affinity"]
+        self.assertNotIn("podAffinity", affinity)
+        term, = affinity["nodeAffinity"][required]["nodeSelectorTerms"]
+        rules = {x["key"]: x for x in term["matchExpressions"]}
+        arch = rules["kubernetes.io/arch"]
+        self.assertEqual(arch["operator"], "In")
+        self.assertEqual(set(arch["values"]), {"amd64", "arm64"})
+        self.assertEqual(rules["node-role.kubernetes.io/control-plane"]["operator"], "DoesNotExist")
+        host = rules["kubernetes.io/hostname"]
+        self.assertEqual(host["operator"], "NotIn")
+        self.assertEqual(host["values"], ["k8s-leader-01"])
+        spread, = affinity["podAntiAffinity"][required]
+        self.assertEqual(spread["labelSelector"], self.workers["selector"])
+        self.assertEqual(spread["topologyKey"], "kubernetes.io/hostname")
+
+    def test_one_private_route_per_ordinal(self):
+        endpoints = {f"t3-scratch-{i}" for i in range(self.workers["replicas"])}
+        self.assertEqual({name for kind, name in self.resources
+                          if kind == "Ingress" and name.startswith("t3-scratch")}, endpoints)
+        for name in endpoints:
+            selector = {"statefulset.kubernetes.io/pod-name": name}
+            self.assertEqual(self.resources["Service", name]["spec"]["selector"], selector)
+            ingress = self.resources["Ingress", name]["spec"]
+            self.assertEqual(ingress["ingressClassName"], "tailscale")
+            self.assertEqual(ingress["tls"], [{"hosts": [name]}])
+            self.assertEqual(ingress["defaultBackend"]["service"]["name"], name)
+            rule = self.resources["NetworkPolicy", name]["spec"]
+            self.assertEqual(rule["podSelector"]["matchLabels"], selector)
+            peer, = rule["ingress"][0]["from"]
+            self.assertEqual(peer["podSelector"]["matchLabels"]["tailscale.com/parent-resource"], name)
+        egress = self.resources["NetworkPolicy", "t3-scratch"]["spec"]["egress"]
+        dns, internet = egress
+        self.assertEqual(dns["to"][0]["podSelector"]["matchLabels"], {"k8s-app": "kube-dns"})
+        self.assertEqual(internet["ports"], [{"protocol": "TCP", "port": 443}])
+        self.assertEqual(internet["to"], self.resources["NetworkPolicy", "t3code"]["spec"]["egress"][-1]["to"])
+
+    def test_bootstrap_fails_closed_before_extraction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for cmd, body in (("curl", "echo corrupt > release.tgz"), ("tar", "touch extracted")):
+                f = root / cmd
+                f.write_text("#!/bin/sh\n" + body + "\n")
+                f.chmod(0o755)
+            for arch in ("aarch64", "x86_64", "unsupported"):
+                with self.subTest(arch=arch):
+                    (root / "release.tgz").unlink(missing_ok=True)
+                    (root / "uname").write_text("#!/bin/sh\necho " + arch + "\n")
+                    (root / "uname").chmod(0o755)
+                    result = subprocess.run(["sh", ROOT / "ephemeral/install.sh"], cwd=root,
+                                            env={"PATH": f"{root}:/usr/bin:/bin"}, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual((root / "release.tgz").exists(), arch != "unsupported")
+                    self.assertFalse((root / "extracted").exists())
