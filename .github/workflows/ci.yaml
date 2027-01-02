@@ -102,10 +102,14 @@ jobs:
 
       - name: Install kubeconform and kustomize
         run: |
-          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
-            | tar xz -C /usr/local/bin kubeconform
-          curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
-            | tar xz -C /usr/local/bin kustomize
+          # Save each archive before extracting so a retry can discard partial bytes.
+          download=(curl -fsSL --connect-timeout 10 --max-time 60 --retry 2)
+          "${download[@]}" -o "$RUNNER_TEMP/kubeconform.tar.gz" \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar xzf "$RUNNER_TEMP/kubeconform.tar.gz" -C /usr/local/bin kubeconform
+          "${download[@]}" -o "$RUNNER_TEMP/kustomize.tar.gz" \
+            "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          tar xzf "$RUNNER_TEMP/kustomize.tar.gz" -C /usr/local/bin kustomize
 
       # Use the policy on the PR base. The merge checkout includes both
       # parents at depth two, even when the PR also edits the policy.
