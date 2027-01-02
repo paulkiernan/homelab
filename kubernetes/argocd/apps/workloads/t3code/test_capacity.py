@@ -1,5 +1,6 @@
 """Offline contract checks for the exporter and each selectable Argo CD source."""
 
+import json
 import sqlite3
 import subprocess
 import tempfile
@@ -82,29 +83,89 @@ class Capacity(unittest.TestCase):
             "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}},
             "podSelector": {"matchLabels": {"app.kubernetes.io/name": "alloy-metrics"}}}])
 
-    def test_worker_is_independent(self):
-        base = render("manifests")
+    def test_worker_has_separate_identity_and_eligible_host(self):
         pilot = render("pilot")
-        for key, value in base.items():
-            self.assertEqual(value, pilot[key], key)
         worker = pilot["Deployment", "t3code-worker"]["spec"]
         pod = worker["template"]["spec"]
         self.assertEqual(worker["replicas"], 1)
         self.assertEqual(worker["strategy"]["type"], "Recreate")
         self.assertFalse(pod["automountServiceAccountToken"])
-        self.assertEqual(pod["nodeSelector"]["kubernetes.io/arch"], "amd64")
+        self.assertFalse(pod["enableServiceLinks"])
         self.assertEqual(pod["hostname"], "t3code-worker")
-        self.assertEqual([v["name"] for v in pod["volumes"]], ["home", "tmp"])
-        claim = pod["volumes"][0]["persistentVolumeClaim"]["claimName"]
-        self.assertEqual(claim, "t3code-worker-home")
-        self.assertEqual(pilot["PersistentVolumeClaim", claim]["spec"]["accessModes"], ["ReadWriteOnce"])
-        container, = pod["containers"]
-        self.assertEqual(container["image"], base["Deployment", "t3code"]["spec"]["template"]["spec"]["containers"][0]["image"])
-        self.assertEqual([v["name"] for v in container["env"]], ["T3CODE_TELEMETRY_ENABLED"])
-        self.assertEqual(container["resources"]["limits"], {"cpu": "1", "memory": "2Gi"})
-        self.assertEqual(pilot["Service", "t3code-worker"]["spec"]["selector"], {"app": "t3code-worker"})
-        self.assertEqual(pilot["Ingress", "t3code-worker"]["spec"]["ingressClassName"], "tailscale")
-        self.assertEqual(pilot["NetworkPolicy", "t3code-worker"]["spec"]["podSelector"], worker["selector"])
+        affinity = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+        term, = affinity["nodeSelectorTerms"]
+        rules = {r["key"]: r for r in term["matchExpressions"]}
+        self.assertEqual(rules["node-role.kubernetes.io/control-plane"]["operator"], "DoesNotExist")
+        self.assertEqual(rules["kubernetes.io/hostname"]["operator"], "NotIn")
+        self.assertEqual(set(rules["kubernetes.io/hostname"]["values"]),
+                         {"k8s-leader-01", "k8s-worker-04", "k8s-worker-05"})
+        self.assertIn("arm64", rules["kubernetes.io/arch"]["values"])
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        claim = volumes["home"]["persistentVolumeClaim"]["claimName"]
+        self.assertEqual(claim, "t3code-worker-local")
+        pvc = pilot["PersistentVolumeClaim", claim]
+        self.assertEqual(pvc["spec"]["accessModes"], ["ReadWriteOnce"])
+        self.assertEqual(pvc["spec"]["storageClassName"], "openebs-hostpath")
+        self.assertIn("Prune=false", pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"])
+        agent, proxy = pod["containers"]
+        installer, = pod["initContainers"]
+        self.assertEqual(installer["image"], agent["image"])
+        for c in [installer, agent, proxy]:
+            self.assertIn("@sha256:", c["image"])
+            self.assertTrue(c["securityContext"]["readOnlyRootFilesystem"])
+            self.assertNotIn("envFrom", c)
+        self.assertEqual({v["name"] for v in agent["env"]}, {"HOME", "T3CODE_TELEMETRY_ENABLED"})
+        self.assertEqual({v["name"] for v in agent["volumeMounts"]}, {"home", "tmp", "runtime", "config"})
+        self.assertEqual({v["name"] for v in installer["volumeMounts"]}, {"runtime", "config"})
+        self.assertEqual({v["name"] for v in proxy["volumeMounts"]}, {"tls", "proxy", "proxy-tmp"})
+        runtime = pilot["ConfigMap", volumes["config"]["configMap"]["name"]]["data"]
+        self.assertFalse(json.loads(runtime["policy.json"])["limits"]["connect"])
+        primary = pilot["Deployment", "t3code"]["spec"]["template"]["spec"]["containers"][0]
+        version = primary["image"].split(":")[1].split("-")[0]
+        self.assertIn(f"t3_version={version}\n", runtime["install.sh"])
+
+    def test_native_link_only_adds_leaf_trust_to_primary(self):
+        base = render("manifests")
+        pilot = render("pilot")
+        cert = pilot["Certificate", "t3-worker"]["spec"]
+        self.assertFalse(cert["isCA"])
+        self.assertEqual(cert["dnsNames"], ["t3code-worker.agents.svc.cluster.local"])
+        pod = pilot["Deployment", "t3code"]["spec"]["template"]["spec"]
+        server = pod["containers"][0]
+        server["env"].remove({"name": "NODE_EXTRA_CA_CERTS", "value": "/etc/t3-worker/tls.crt"})
+        server["volumeMounts"].remove({"name": "worker-trust", "mountPath": "/etc/t3-worker", "readOnly": True})
+        pod["volumes"].remove({"name": "worker-trust", "secret": {
+            "secretName": cert["secretName"], "optional": True,
+            "items": [{"key": "tls.crt", "path": "tls.crt"}]}})
+        for key, value in base.items():
+            self.assertEqual(value, pilot[key], key)
+        worker = pilot["Deployment", "t3code-worker"]["spec"]["template"]["spec"]
+        volumes = {v["name"]: v for v in worker["volumes"]}
+        self.assertEqual(volumes["tls"]["secret"]["secretName"], cert["secretName"])
+        self.assertEqual(worker["containers"][1]["ports"], [{"name": "https", "containerPort": 8443}])
+        proxy = pilot["ConfigMap", volumes["proxy"]["configMap"]["name"]]["data"]["nginx.conf"]
+        self.assertIn("listen 8443 ssl;", proxy)
+        self.assertIn("proxy_pass http://127.0.0.1:3773;", proxy)
+
+    def test_link_has_no_return_route_or_external_ingress(self):
+        pilot = render("pilot")
+        self.assertNotIn(("Ingress", "t3code-worker"), pilot)
+        main = {"matchLabels": {"app": "t3code"}}
+        worker = {"matchLabels": {"app": "t3code-worker"}}
+        svc = pilot["Service", "t3code-worker"]["spec"]
+        self.assertEqual(svc["selector"], worker["matchLabels"])
+        self.assertEqual(svc["ports"], [{"name": "https", "port": 443, "targetPort": "https"}])
+        port = [{"protocol": "TCP", "port": 8443}]
+        outgoing = pilot["NetworkPolicy", "t3code-to-worker"]["spec"]
+        self.assertEqual(outgoing["podSelector"], main)
+        self.assertEqual(outgoing["egress"], [{"to": [{"podSelector": worker}], "ports": port}])
+        policy = pilot["NetworkPolicy", "t3code-worker"]["spec"]
+        self.assertEqual(policy["podSelector"], worker)
+        self.assertEqual(policy["ingress"], [{"from": [{"podSelector": main}], "ports": port}])
+        dns, public = policy["egress"]
+        self.assertEqual(dns, pilot["NetworkPolicy", "t3code"]["spec"]["egress"][0])
+        self.assertEqual(public["to"], pilot["NetworkPolicy", "t3code"]["spec"]["egress"][-1]["to"])
+        self.assertEqual(public["ports"], [{"protocol": "TCP", "port": 443}])
 
     def test_cold_recovery_only_changes_placement_and_cpu_limit(self):
         base = render("manifests")

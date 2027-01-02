@@ -1,0 +1,104 @@
+---
+# Peer links require HTTPS on service DNS. Trust only this self-signed
+# server certificate. cert-manager owns the private key and the TLS Secret.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: t3-worker
+  namespace: agents
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: t3-worker
+  namespace: agents
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: t3-worker-tls
+  issuerRef:
+    name: t3-worker
+    kind: Issuer
+  commonName: t3code-worker.agents.svc.cluster.local
+  dnsNames:
+    - t3code-worker.agents.svc.cluster.local
+  isCA: false
+  usages: [digital signature, server auth]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  # Restart both servers at renewal to reload the leaf (see RUNBOOK).
+  duration: 17520h
+  renewBefore: 720h
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: t3code-worker
+  namespace: agents
+spec:
+  selector:
+    app: t3code-worker
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+# Cilium enforces the destination pod port after Service translation.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3code-to-worker
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      app: t3code
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: t3code-worker
+      ports:
+        - {protocol: TCP, port: 8443}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3code-worker
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      app: t3code-worker
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: t3code
+      ports:
+        - {protocol: TCP, port: 8443}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - {protocol: TCP, port: 443}

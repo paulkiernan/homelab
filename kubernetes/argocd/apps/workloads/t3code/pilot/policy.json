@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "organization": "homelab",
+  "settings": {
+    "defaultRuntimeMode": { "value": "approval-required", "locked": false }
+  },
+  "limits": {
+    "connect": false,
+    "telemetry": false,
+    "updates": { "mode": "off" }
+  }
+}
