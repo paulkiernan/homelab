@@ -6,7 +6,7 @@ podSubnets:
 serviceSubnets:
   - 10.96.0.0/16
 ---
-# Cilium is the CNI and kube-proxy replacement (kubernetes/bootstrap/helmfile.yaml),
+# Cilium is the CNI and kube-proxy replacement (kubernetes/bootstrap/helmfile.yaml.gotmpl),
 # so Talos deploys no Flannel.
 apiVersion: v1alpha1
 kind: KubeFlannelCNIConfig

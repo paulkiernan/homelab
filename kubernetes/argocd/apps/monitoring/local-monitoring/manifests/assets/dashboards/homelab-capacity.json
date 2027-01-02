@@ -16,7 +16,68 @@
     "to": "now"
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "type": "query",
+        "name": "instance",
+        "label": "Instance",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "market-prometheus"
+        },
+        "query": "label_values(node_filesystem_size_bytes, instance)",
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "type": "query",
+        "name": "mountpoint",
+        "label": "Mountpoint",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "market-prometheus"
+        },
+        "query": "label_values(node_filesystem_size_bytes, mountpoint)",
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "type": "query",
+        "name": "node",
+        "label": "Node",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "market-prometheus"
+        },
+        "query": "label_values(kube_node_info, node)",
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -169,7 +230,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "100 * (1 - node_filesystem_avail_bytes{job=\"integrations/node_exporter\",fstype=~\"xfs|ext4\",mountpoint!~\"/boot.*\"} / node_filesystem_size_bytes{job=\"integrations/node_exporter\",fstype=~\"xfs|ext4\",mountpoint!~\"/boot.*\"})",
+          "expr": "100 * (1 - node_filesystem_avail_bytes{instance=~\"$instance\",mountpoint=~\"$mountpoint\",job=\"integrations/node_exporter\",fstype=~\"xfs|ext4\",mountpoint!~\"/boot.*\"} / node_filesystem_size_bytes{instance=~\"$instance\",mountpoint=~\"$mountpoint\",job=\"integrations/node_exporter\",fstype=~\"xfs|ext4\",mountpoint!~\"/boot.*\"})",
           "legendFormat": "{{instance}} {{mountpoint}}",
           "range": true,
           "instant": false
@@ -249,7 +310,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "100 * (sum by (node) (kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace,pod,cluster) group_left(node) (max by (namespace,pod,cluster,node) (kube_pod_info) * on (namespace,pod,cluster) group_left() (kube_pod_status_phase{phase=~\"Pending|Running\"} == 1))) / sum by (node) (kube_node_status_allocatable{resource=\"cpu\"}))",
+          "expr": "100 * (sum by (node) (kube_pod_container_resource_requests{resource=\"cpu\"} * on (namespace,pod,cluster) group_left(node) (max by (namespace,pod,cluster,node) (kube_pod_info) * on (namespace,pod,cluster) group_left() (kube_pod_status_phase{phase=~\"Pending|Running\"} == 1))) / sum by (node) (kube_node_status_allocatable{node=~\"$node\",resource=\"cpu\"}))",
           "legendFormat": "{{node}}",
           "range": true,
           "instant": false
@@ -329,7 +390,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "100 * (sum by (node) (kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace,pod,cluster) group_left(node) (max by (namespace,pod,cluster,node) (kube_pod_info) * on (namespace,pod,cluster) group_left() (kube_pod_status_phase{phase=~\"Pending|Running\"} == 1))) / sum by (node) (kube_node_status_allocatable{resource=\"memory\"}))",
+          "expr": "100 * (sum by (node) (kube_pod_container_resource_requests{resource=\"memory\"} * on (namespace,pod,cluster) group_left(node) (max by (namespace,pod,cluster,node) (kube_pod_info) * on (namespace,pod,cluster) group_left() (kube_pod_status_phase{phase=~\"Pending|Running\"} == 1))) / sum by (node) (kube_node_status_allocatable{node=~\"$node\",resource=\"memory\"}))",
           "legendFormat": "{{node}}",
           "range": true,
           "instant": false

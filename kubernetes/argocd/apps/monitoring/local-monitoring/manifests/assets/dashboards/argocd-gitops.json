@@ -17,7 +17,28 @@
     "to": "now"
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "type": "query",
+        "name": "app",
+        "label": "App",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "market-prometheus"
+        },
+        "query": "label_values(argocd_app_info, name)",
+        "refresh": 1,
+        "sort": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -78,7 +99,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "count(argocd_app_info{job=\"argocd-metrics\"})",
+          "expr": "count(argocd_app_info{name=~\"$app\",job=\"argocd-metrics\"})",
           "instant": true,
           "range": false,
           "legendFormat": "apps"
@@ -140,7 +161,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "count(argocd_app_info{job=\"argocd-metrics\", sync_status=\"Unknown\"}) or vector(0)",
+          "expr": "count(argocd_app_info{name=~\"$app\",job=\"argocd-metrics\", sync_status=\"Unknown\"}) or vector(0)",
           "instant": true,
           "range": false,
           "legendFormat": "unknown"
@@ -202,7 +223,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "count(argocd_app_info{job=\"argocd-metrics\", health_status!=\"Healthy\"}) or vector(0)",
+          "expr": "count(argocd_app_info{name=~\"$app\",job=\"argocd-metrics\", health_status!=\"Healthy\"}) or vector(0)",
           "instant": true,
           "range": false,
           "legendFormat": "unhealthy"
@@ -264,7 +285,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "count(argocd_app_info{job=\"argocd-metrics\", sync_status!=\"Synced\"}) or vector(0)",
+          "expr": "count(argocd_app_info{name=~\"$app\",job=\"argocd-metrics\", sync_status!=\"Synced\"}) or vector(0)",
           "instant": true,
           "range": false,
           "legendFormat": "out of sync"
@@ -499,7 +520,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "argocd_app_info{job=\"argocd-metrics\", health_status!=\"Healthy\"} or argocd_app_info{job=\"argocd-metrics\", sync_status!=\"Synced\"}",
+          "expr": "argocd_app_info{name=~\"$app\",job=\"argocd-metrics\", health_status!=\"Healthy\"} or argocd_app_info{name=~\"$app\",job=\"argocd-metrics\", sync_status!=\"Synced\"}",
           "instant": true,
           "range": false,
           "format": "table"
@@ -662,7 +683,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "count by (health_status) (argocd_app_info{job=\"argocd-metrics\"})",
+          "expr": "count by (health_status) (argocd_app_info{name=~\"$app\",job=\"argocd-metrics\"})",
           "legendFormat": "{{health_status}}",
           "range": true,
           "instant": false
@@ -769,7 +790,7 @@
             "uid": "market-prometheus"
           },
           "editorMode": "code",
-          "expr": "count by (sync_status) (argocd_app_info{job=\"argocd-metrics\"})",
+          "expr": "count by (sync_status) (argocd_app_info{name=~\"$app\",job=\"argocd-metrics\"})",
           "legendFormat": "{{sync_status}}",
           "range": true,
           "instant": false

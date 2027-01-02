@@ -18,9 +18,9 @@ spec:
     spec:
       containers:
         - name: home
-          # Pinned to an immutable sha tag from .github/workflows/docker-publish.yml.
-          # Bump this on each deploy (it also triggers the ArgoCD rollout).
-          image: ghcr.io/paulkiernan/coastal-conditions:sha-2bd6c72
+          # Use the source commit tag and its published multi-platform digest.
+          # Update both together for each rollout.
+          image: ghcr.io/paulkiernan/coastal-conditions:sha-6e5f760@sha256:ec0ace2be5f470807b53c10e698df6dae73cc798006d58a0262d96c9c8f5890f
           imagePullPolicy: Always
           ports:
             - containerPort: 8000

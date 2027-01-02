@@ -35,8 +35,9 @@ tasks:
     preconditions:
       - msg: Missing Sops config file
         sh: test -f {{.SOPS_CONFIG_FILE}}
-      - msg: Missing Sops Age key file
-        sh: test -f {{.AGE_FILE}}
+      # New files encrypt to the public recipients in .sops.yaml.
+      - msg: sops is not installed
+        sh: command -v sops
 
   re-encrypt:
     desc: Re-encrypt all sops files (e.g., after rotating keys or changing encryption config)

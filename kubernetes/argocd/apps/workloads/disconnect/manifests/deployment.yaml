@@ -18,12 +18,18 @@ spec:
     spec:
       containers:
         - name: disconnect-2022
-          image: ghcr.io/paulkiernan/disconnect-2022:latest
+          image: ghcr.io/paulkiernan/disconnect-2022:latest@sha256:04a0c86ad9e8ae91f923b8351af637c8352a38904d833d0941d36bb185c9b850
           imagePullPolicy: Always
           ports:
             - containerPort: 80
               name: http
               protocol: TCP
+          # Without a CPU request the pod gets the lowest CPU weight, and
+          # probes time out when the node is busy.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
           livenessProbe:
             httpGet:
               path: /
@@ -31,12 +37,13 @@ spec:
               scheme: HTTP
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           readinessProbe:
             httpGet:
               path: /
               port: http
               scheme: HTTP
             initialDelaySeconds: 3
-            periodSeconds: 3
-      imagePullSecrets:
-        - name: dockerconfigjson-github-com
+            periodSeconds: 5
+            timeoutSeconds: 3

@@ -1,5 +1,5 @@
 ---
-# Nightly snapshot of the agent's home directory to the NAS, kept for 14 days.
+# Nightly snapshot of the agent's home directory to the NAS, kept for 30 days.
 # Same shape as the other db-backup jobs, so the HomelabDatabaseBackupStale
 # alert covers it:
 #   <stamp>/statev2.sqlite  T3's database (threads, projects, settings), a
@@ -11,7 +11,7 @@
 #                           new space.
 #
 # Left out on purpose:
-#   - Login tokens (Claude, gh, Pi, omp, SSH keys, T3's own secrets). In a
+#   - Login tokens (Claude, gh, Pi, SSH keys, T3's own secrets). In a
 #     backup they would sit in plain text on a share the whole cluster mounts;
 #     logging in again takes a couple of minutes. Restoring without T3's
 #     secrets means pairing devices again.
@@ -94,7 +94,7 @@ spec:
                   subPath: db-backups/t3code
           containers:
             - name: snapshot
-              image: ghcr.io/paulkiernan/t3code:0.1.15-2
+              image: ghcr.io/paulkiernan/t3code-image:0.1.17-2@sha256:bd8c97a23d57ff37d7e8b9449ad2d9da364206741c76ccd3d0f863b4b40045d0
               imagePullPolicy: IfNotPresent
               command: [/bin/bash, -c]
               args:
@@ -104,7 +104,7 @@ spec:
 
                   DATA=/data
                   OUT=/backups
-                  KEEP_DAYS=14
+                  KEEP_DAYS=30
 
                   name=$(date -u +%Y%m%dT%H%M%SZ)
                   snaps=()
@@ -152,8 +152,9 @@ spec:
                   /.claude/.credentials.json
                   /.config/gh/hosts.yml
                   /.pi/agent/auth.json
-                  # omp keeps its logins and its settings in one database.
-                  /.omp/agent/agent.db*
+                  # Retired providers may leave credential databases on the PVC.
+                  /.*/agent/agent.db*
+                  /.config/codeburn/sharing
                   /.ssh/
                   /.git-credentials
                   /.t3/userdata/secrets/
@@ -163,11 +164,12 @@ spec:
                   __pycache__/
                   .next/
                   .turbo/
+                  /go/pkg/mod/
                   /.cache/
                   /.npm/
                   /.bun/
-                  /.omp/cache/
-                  /.omp/agent/cache/
+                  /.*/cache/
+                  /.*/agent/cache/
                   /.t3/tools/
                   /.t3/caches/
                   /.t3/userdata/logs/
@@ -193,6 +195,10 @@ spec:
                     t=$(date -u -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}T${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}Z" +%s)
                     age=$(( now - t ))
                     if (( age > KEEP_DAYS * 86400 )) || [[ $base != "$stamp" && $age -gt 43200 ]]; then
+                      # Go's module cache is read-only, and rm can't empty a
+                      # directory it can't write to. Directories only: files
+                      # are hard links shared with newer snapshots.
+                      find "$d" -type d ! -perm -u=rwx -exec chmod u+rwx {} +
                       rm -rf "$d"
                       echo "pruned $base"
                     fi

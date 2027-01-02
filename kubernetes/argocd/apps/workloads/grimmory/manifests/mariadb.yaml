@@ -8,6 +8,10 @@ metadata:
     app: mariadb
 spec:
   replicas: 1
+  # One server per data directory: stop the old pod before the new one starts,
+  # or both open the same NFS-backed files during a rollout.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: mariadb
@@ -20,6 +24,11 @@ spec:
         - name: mariadb
           image: mariadb:13.1
           env:
+            # Run mariadb-upgrade on start when the data directory is older
+            # than the server, so Renovate's major bumps upgrade the system
+            # tables too. The entrypoint backs them up first.
+            - name: MARIADB_AUTO_UPGRADE
+              value: "1"
             - name: MARIADB_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:

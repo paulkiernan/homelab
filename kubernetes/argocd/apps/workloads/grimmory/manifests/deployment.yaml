@@ -8,6 +8,9 @@ metadata:
     app: booklore
 spec:
   replicas: 1
+  # Only one BookDrop scanner may enqueue files, including during rollouts.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: booklore
@@ -16,14 +19,36 @@ spec:
       labels:
         app: booklore
     spec:
+      # Cold start takes 26-40s on the amd64 nodes and 100-420s on the Pis, and
+      # with one replica every restart or reschedule is an outage that long.
+      # Prefer worker-05; leader-01 is kept for Jellyfin and the control plane,
+      # and worker-04 has 4 GB. Soft, so a down worker-05 falls back to a Pi.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - k8s-leader-01
+                      - k8s-worker-04
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values:
+                      - amd64
       initContainers:
         - name: wait-for-mariadb
           image: busybox:1.38
           command: ['sh', '-c', 'until nc -z mariadb 3306; do echo waiting for mariadb; sleep 2; done;']
       containers:
         - name: booklore
-          image: ghcr.io/grimmory-tools/grimmory:v3.6.0
-          imagePullPolicy: Always
+          image: ghcr.io/grimmory-tools/grimmory:v3.7.0
+          imagePullPolicy: IfNotPresent
           env:
             - name: DATABASE_URL
               value: "jdbc:mariadb://mariadb:3306/booklore"
@@ -37,6 +62,18 @@ spec:
                 secretKeyRef:
                   name: mariadb-secret
                   key: password
+            # Avoid the Spring Boot nested JAR class-loading hang on HTTP requests.
+            # https://github.com/grimmory-tools/grimmory/issues/2861
+            - name: SPRING_THREADS_VIRTUAL_ENABLED
+              value: "false"
+            # Grimmory caps Tomcat at 10 threads because it expects virtual
+            # threads. On platform threads that cap would queue probes behind
+            # slow NFS reads, so restore the Spring Boot default.
+            - name: SERVER_TOMCAT_THREADS_MAX
+              value: "200"
+            # Keep Grimmory's own beforeRepair callback alongside the BookDrop hook.
+            - name: SPRING_FLYWAY_CALLBACKLOCATIONS
+              value: classpath:db/migration,filesystem:/etc/grimmory/callbacks
             - name: DISK_TYPE
               value: "LOCAL"
             - name: TZ
@@ -57,6 +94,14 @@ spec:
               mountPath: /books
             - name: bookdrop
               mountPath: /bookdrop
+            # Keep existing files at their original paths. The shared subfolder
+            # needs write access because Grimmory removes imported files.
+            - name: shared-bookdrop
+              mountPath: /bookdrop/shared
+            - name: bookdrop-scan
+              mountPath: /etc/grimmory/callbacks/afterMigrate.sql
+              subPath: afterMigrate.sql
+              readOnly: true
           resources:
             # Spring boot is CPU-bound; a CPU limit would only throttle it into
             # outlasting the startup probe, so request half a core and let it
@@ -72,25 +117,34 @@ spec:
           # Allow up to 10 minutes before liveness takes over.
           startupProbe:
             httpGet:
-              path: /
-              port: 6060
+              path: /api/v1/healthcheck
+              port: http
             initialDelaySeconds: 30
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 57
+          # Readiness can withdraw the pod during a stall. Give it about a
+          # minute to recover before forcing another multi-minute cold start.
           livenessProbe:
             httpGet:
-              path: /
-              port: 6060
+              path: /api/v1/healthcheck
+              port: http
             periodSeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 6
           readinessProbe:
             httpGet:
-              path: /
-              port: 6060
+              path: /api/v1/healthcheck
+              port: http
             periodSeconds: 5
             timeoutSeconds: 5
       volumes:
+        - name: shared-bookdrop
+          persistentVolumeClaim:
+            claimName: shared-bookdrop
+        - name: bookdrop-scan
+          configMap:
+            name: grimmory-bookdrop-scan
         - name: data
           persistentVolumeClaim:
             claimName: booklore-data

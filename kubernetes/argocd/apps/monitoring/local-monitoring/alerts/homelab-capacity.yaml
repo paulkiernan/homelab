@@ -59,6 +59,8 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Scheduling
+          first_check: Check pod events for placement constraints, volume binding and resource requests.
           __dashboardUid__: homelab-capacity
           __panelId__: "1"
           summary: >-
@@ -92,6 +94,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: CPU requests
+          first_check: Compare scheduling requests with actual CPU use and pending pods.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "2"
           summary: >-
@@ -115,6 +120,9 @@ groups:
         labels:
           severity: critical
         annotations:
+          chart_name: CPU requests
+          first_check: Compare scheduling requests with actual CPU use and pending pods.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "2"
           summary: >-
@@ -144,6 +152,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Memory requests
+          first_check: Check pending pods. Requests measure scheduling capacity, not physical RAM use.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "3"
           summary: >-
@@ -167,6 +178,9 @@ groups:
         labels:
           severity: critical
         annotations:
+          chart_name: Memory requests
+          first_check: Check pending pods. Requests measure scheduling capacity, not physical RAM use.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "3"
           summary: >-
@@ -197,6 +211,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Filesystem usage
+          first_check: Local volumes share this disk. Compare free bytes with Prometheus blocks and WAL growth.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "4"
           summary: >-
@@ -218,6 +235,9 @@ groups:
         labels:
           severity: critical
         annotations:
+          chart_name: Filesystem usage
+          first_check: Local volumes share this disk. Compare free bytes with Prometheus blocks and WAL growth.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "4"
           summary: >-
@@ -251,6 +271,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: TSDB usage
+          first_check: Check blocks and WAL separately, then check free space on the host filesystem.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "5"
           summary: >-
@@ -272,6 +295,9 @@ groups:
         labels:
           severity: critical
         annotations:
+          chart_name: TSDB usage
+          first_check: Check blocks and WAL separately, then check free space on the host filesystem.
+          reading: '{{ printf "%.1f" $value }}%'
           __dashboardUid__: homelab-capacity
           __panelId__: "5"
           summary: >-

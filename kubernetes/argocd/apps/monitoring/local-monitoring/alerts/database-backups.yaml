@@ -19,6 +19,10 @@ groups:
         labels:
           severity: warning
         annotations:
+          __dashboardUid__: homelab-backups
+          __panelId__: "1"
+          chart_name: Backup age
+          first_check: Check the last db-backup Job and NAS mount. A Job success alone does not verify restore integrity.
           summary: >-
             No database backup has succeeded in {{ $labels.namespace }} for 36 hours.
           description: >-

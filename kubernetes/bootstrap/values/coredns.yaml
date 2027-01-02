@@ -6,6 +6,11 @@ serviceAccount:
 service:
   name: kube-dns
   clusterIP: "10.96.0.10"
+# One replica: start the new pod before stopping the old one, or every rollout
+# is a cluster DNS outage.
+rollingUpdate:
+  maxUnavailable: 0
+  maxSurge: 1
 servers:
   - zones:
       - zone: .

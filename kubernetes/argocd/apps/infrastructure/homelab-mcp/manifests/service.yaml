@@ -1,0 +1,12 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: diagnostics
+  namespace: homelab-mcp
+spec:
+  selector:
+    app: homelab-mcp
+  ports:
+    - port: 8443
+      targetPort: tls

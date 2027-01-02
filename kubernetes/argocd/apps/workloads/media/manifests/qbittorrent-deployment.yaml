@@ -81,7 +81,7 @@ spec:
           #    cache charged to the pod, stalls on a slow NAS moment); 1.2 uses
           #    pread/pwrite with its own bounded cache (disk_cache in preferences.json)
           # Check the trackers' client whitelists before a major version bump.
-          image: lscr.io/linuxserver/qbittorrent:5.3.1-libtorrentv1
+          image: lscr.io/linuxserver/qbittorrent:5.3.2-libtorrentv1
           imagePullPolicy: IfNotPresent
           env:
             # The NFS exports squash every client user to the NAS's admin

@@ -55,9 +55,9 @@ spec:
           type: RuntimeDefault
       containers:
         - name: t3code
-          # images/t3code in this repo; tag = <T3 version>-<image revision>.
-          # RUNBOOK.md, "Upgrading", covers bumping it.
-          image: ghcr.io/paulkiernan/t3code:0.1.15-2
+          # Built by hand in the private t3code-image repository. The digest
+          # decides what runs; the tag is only a label. RUNBOOK.md, "Upgrading".
+          image: ghcr.io/paulkiernan/t3code-image:0.1.17-2@sha256:bd8c97a23d57ff37d7e8b9449ad2d9da364206741c76ccd3d0f863b4b40045d0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -67,7 +67,7 @@ spec:
             - name: TZ
               value: America/Los_Angeles
             # No product usage events to T3. The image's managed policy
-            # (images/t3code/policy.json) also turns telemetry off and locks
+            # (policy.json in t3code-image) also turns telemetry off and locks
             # T3 Connect, their hosted relay, off.
             - name: T3CODE_TELEMETRY_ENABLED
               value: "false"
@@ -149,6 +149,12 @@ spec:
             capabilities:
               drop: ["ALL"]
           volumeMounts:
+            - name: mcp-client
+              mountPath: /opt/homelab-mcp
+              readOnly: true
+            - name: mcp-tls
+              mountPath: /run/homelab-mcp
+              readOnly: true
             - name: home
               mountPath: /home/agent
             - name: tmp
@@ -163,6 +169,14 @@ spec:
             #   mountPath: /run/secrets/anthropic-console
             #   readOnly: true
       volumes:
+        - name: mcp-client
+          configMap:
+            name: homelab-mcp-client
+        - name: mcp-tls
+          secret:
+            secretName: homelab-mcp-client
+            defaultMode: 0440
+            optional: true  # T3 must start even if diagnostics or SOPS is down.
         - name: home
           persistentVolumeClaim:
             claimName: t3code-home

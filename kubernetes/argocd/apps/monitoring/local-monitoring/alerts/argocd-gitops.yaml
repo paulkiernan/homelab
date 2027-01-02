@@ -69,6 +69,10 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Sync history
+          group_summary: Argo CD cannot compare these applications.
+          first_check: Git changes may be blocked. Inspect each Application’s ComparisonError and the repo-server logs.
+          reading: '{{ $labels.health_status }} · {{ $labels.sync_status }}'
           __dashboardUid__: homelab-argocd-gitops
           __panelId__: "8"
           summary: >-
@@ -99,6 +103,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Health history
+          first_check: Inspect unhealthy resources and failed Jobs on the Application.
+          reading: '{{ $labels.health_status }} · {{ $labels.sync_status }}'
           __dashboardUid__: homelab-argocd-gitops
           __panelId__: "7"
           summary: >-
@@ -125,6 +132,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Sync history
+          first_check: Inspect the latest sync operation and resource diff.
+          reading: '{{ $labels.health_status }} · {{ $labels.sync_status }}'
           __dashboardUid__: homelab-argocd-gitops
           __panelId__: "8"
           summary: >-
@@ -149,6 +159,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Health history
+          first_check: Check which declared resource is missing and inspect sync errors.
+          reading: '{{ $labels.health_status }} · {{ $labels.sync_status }}'
           __dashboardUid__: homelab-argocd-gitops
           __panelId__: "7"
           summary: >-
@@ -170,6 +183,9 @@ groups:
         labels:
           severity: warning
         annotations:
+          chart_name: Health history
+          first_check: Inspect stalled rollouts, hooks and readiness failures.
+          reading: '{{ $labels.health_status }} · {{ $labels.sync_status }}'
           __dashboardUid__: homelab-argocd-gitops
           __panelId__: "7"
           summary: >-
@@ -196,6 +212,8 @@ groups:
         labels:
           severity: critical
         annotations:
+          chart_name: Controller health
+          first_check: GitOps monitoring may be blind. Check controller pods and Alloy scrape targets.
           __dashboardUid__: homelab-argocd-gitops
           __panelId__: "11"
           summary: >-
@@ -217,6 +235,8 @@ groups:
         labels:
           severity: critical
         annotations:
+          chart_name: Controller health
+          first_check: Check cluster connection status and controller logs. Syncs may be blocked.
           __dashboardUid__: homelab-argocd-gitops
           __panelId__: "11"
           summary: >-

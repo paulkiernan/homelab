@@ -14,10 +14,10 @@ spec:
       targetRevision: HEAD
     - chart: prometheus-operator-crds
       repoURL: https://prometheus-community.github.io/helm-charts
-      targetRevision: 32.0.2
+      targetRevision: 34.0.0
     - chart: k8s-monitoring
       repoURL: https://grafana.github.io/helm-charts
-      targetRevision: 4.6.3
+      targetRevision: 4.6.4
       helm:
         # k8s-monitoring 4.x values layout (destinations map, collectors map with presets).
         # Migration: https://grafana.com/docs/grafana-cloud/observe-and-act/monitor-infrastructure/kubernetes-monitoring/configuration/helm-chart-config/helm-chart/migrate-helm-chart/

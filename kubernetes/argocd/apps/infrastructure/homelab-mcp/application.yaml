@@ -1,0 +1,19 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: homelab-mcp
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/paulkiernan/homelab
+    targetRevision: main
+    path: kubernetes/argocd/apps/infrastructure/homelab-mcp/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: homelab-mcp
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

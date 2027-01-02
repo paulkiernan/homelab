@@ -44,6 +44,10 @@ groups:
         labels:
           severity: critical
         annotations:
+          __dashboardUid__: homelab-monitoring
+          __panelId__: "1"
+          chart_name: Prometheus self-scrape
+          first_check: Other rules may be blind. Check prometheus-server pods and EndpointSlices in monitoring, then open Loki.
           summary: >-
             Grafana cannot query the local Prometheus, so no other alert can fire.
           description: >-

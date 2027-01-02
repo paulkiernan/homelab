@@ -16,7 +16,7 @@ on: # yamllint disable-line rule:truthy
         type: boolean
   # Off the hour, when GitHub's scheduler is least busy.
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "17 */2 * * *"
   # A config change takes effect at once instead of at the next scheduled run.
   push:
     branches:
@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
 
       - name: Self-hosted Renovate
-        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
         with:
           configurationFile: .github/renovate.json5
           # Pinned, so the renovate-config CI job validates against the same

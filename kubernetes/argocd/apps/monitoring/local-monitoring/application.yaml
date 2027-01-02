@@ -30,7 +30,7 @@
 #     name `prometheus` so the Service is exactly `prometheus-server`. It
 #     holds the TSDB and evaluates the generated recording rules; alerting is
 #     not its job.
-#   * grafana 13.2.5 (Grafana 13.2.2), release name `grafana`, from the
+#   * grafana 15.0.0 (Grafana 13.4.0), release name `grafana`, from the
 #     community-maintained chart repository. The chart published from
 #     grafana.github.io is deprecated at its final version (10.5.15,
 #     2026-01-30) and stopped receiving Grafana releases; the community
@@ -291,7 +291,7 @@ spec:
               # default is a tag that schedules on arm64 again.
               image:
                 repository: quay.io/prometheus-operator/prometheus-config-reloader
-                tag: v0.95.2
+                tag: v0.96.0
               extraConfigmapMounts:
                 - name: rules
                   mountPath: /etc/prometheus-rules
@@ -315,7 +315,7 @@ spec:
             enabled: false
     - chart: grafana
       repoURL: https://grafana-community.github.io/helm-charts
-      targetRevision: 15.0.0
+      targetRevision: 15.7.0
       helm:
         releaseName: grafana
         valuesObject:
@@ -366,14 +366,15 @@ spec:
             # [unified_alerting.screenshots] — it would be emitted as a Go map
             # and ignored.
             unified_alerting.screenshots:
-              # OFF deliberately, and this is the flag to flip when the renderer
-              # below works. It must stay false while rendering is broken: a
-              # screenshot is taken synchronously on the notification path, so a
-              # renderer that times out delays every Discord message by its full
-              # 60s timeout, one at a time. Silent-but-prompt alerts beat
-              # illustrated-but-late ones, and the rules still carry their
-              # summaries and panel links either way.
-              capture: false
+              # This deadline includes queueing, Chromium startup, Grafana
+              # navigation, queries and PNG encoding. The 30s group_wait
+              # starts after capture. Keep a bounded text-only fallback.
+              # It must exceed the renderer's BROWSER_READINESS_TIMEOUT (24s)
+              # plus navigation, or Grafana abandons a capture the renderer
+              # would have finished. 30s is Grafana's maximum: with a higher
+              # value it refuses to start.
+              capture: true
+              capture_timeout: 30s
               # One at a time. Each screenshot is a headless Chromium page load
               # and the renderer is sized for one; the docs also require this to
               # stay at or below rendering's concurrent_render_request_limit
@@ -533,7 +534,7 @@ spec:
           # assert_panel_links() resolves every pair at generation time, which
           # is the only place that failure is visible).
           #
-          # Nothing leaves the cluster. The renderer fetches Grafana over the
+          # Only Discord receives the attachment. The renderer fetches Grafana over the
           # in-cluster Service (the chart derives GF_RENDERING_CALLBACK_URL from
           # grafanaProtocol + the Service port, not from root_url, so rendering
           # does not depend on the tailnet), Grafana writes the PNG to its own
@@ -541,82 +542,63 @@ spec:
           # attachment. upload_external_image_storage stays false precisely so
           # there is no S3/GCS bucket in the path.
           #
-          # STAGED OFF: this does not work yet against Grafana 13.2.3, so it is
-          # disabled together with capture above rather than left running and
-          # failing. What was established on 2026-10-13, deployed and tested
-          # against the live cluster, so the next attempt need not redo it:
-          #
-          #   * The renderer deploys, serves /healthz and accepts Grafana's
-          #     token on /render (401 without it, past-auth with it).
-          #   * Chromium would not start at all until
-          #     --disable-setuid-sandbox and --no-zygote were added: under this
-          #     chart's read-only container with ALL capabilities dropped it
-          #     died on "Failed to adjust OOM score ... Permission denied".
-          #     Those two flags are kept in RENDERING_ARGS below; they are a
-          #     real fix, just not a sufficient one.
-          #   * With them, Chromium starts, reaches Grafana over the in-cluster
-          #     Service, loads the page and runs its JS (verified in the
-          #     renderer's own debug trace: Network.responseReceived for the
-          #     preferences API and static assets, then Runtime.evaluate of
-          #     window.innerHeight). The render then never signals completion
-          #     and the request ends at the 60s timeout, HTTP 408.
-          #   * Not resources: identical behaviour at 2 CPU / 2Gi.
-          #   * Not the token: a Grafana restart fixed an initial 401, which
-          #     means the chart's randomly generated token can leave the two
-          #     pods disagreeing when they start at different times. Worth
-          #     pinning via imageRenderer.existingSecret before re-enabling.
-          #
-          # So what remains is the panel-rendered signal between Grafana 13.2.3
-          # and image-renderer v5.12.6 (which reports plugin version 5.0.0) —
-          # a version-compatibility question, not a configuration one.
+          # Grafana 13.2.3 with renderer 5.12.6 previously hung waiting
+          # for a completion event. Poll query state and bound each wait.
+          # Use one stable SOPS token across independent pod restarts.
           imageRenderer:
-            enabled: false
+            enabled: true
+            existingSecret: local-monitoring-renderer
             replicas: 1
-            # Pinned, not `latest` as the chart defaults: Renovate owns the
-            # version here like every other image in this repository, and a
-            # silently-moving renderer is a silently-changing alert image. The
-            # published tag is a multi-arch manifest, so it schedules on the
-            # arm64 workers as happily as on the amd64 leader.
+            # Pin the browser and renderer together. Renovate tracks this tag.
             image:
               repository: grafana/grafana-image-renderer
-              tag: v5.12.14
+              tag: v5.12.15
               pullPolicy: IfNotPresent
             env:
               # Chromium cannot use its own sandbox here: the chart's container
               # securityContext drops ALL capabilities and runs read-only, so
               # the renderer must rely on the container boundary instead.
               # --disable-dev-shm-usage keeps it off the small default /dev/shm,
-              # and the window size sets the aspect of the emitted PNG. The
+              # Grafana sets the viewport for each capture. The
               # chart's HTTP_HOST and XDG_* defaults survive the Helm map merge;
-              # only this key is added.
+              # these options use the v5 renderer environment names.
               # --disable-setuid-sandbox and --no-zygote are not optional here:
               # without them Chromium exits before serving anything, on
               # "Failed to adjust OOM score of renderer ... Permission denied".
-              RENDERING_ARGS: --no-sandbox,--disable-gpu,--disable-dev-shm-usage,--disable-setuid-sandbox,--no-zygote,--window-size=1000x500
-            # A headless Chromium per render. One render at a time is enough for
-            # alert notifications (max_concurrent_screenshots is 1 to match) and
-            # keeps the ceiling well under what the arm64 workers have spare.
+              BROWSER_FLAGS: --no-sandbox,--disable-gpu,--disable-dev-shm-usage,--disable-setuid-sandbox,--no-zygote
+              BROWSER_FORCE_POLLING_MODE: "true"
+              # Each capture is a cold Chromium profile, so the solo-panel page
+              # can sit on Grafana's "Loading ..." placeholder for several
+              # seconds while it downloads the frontend and fetches the
+              # dashboard. Short give-ups (6s network idle, 3s first query,
+              # 2s DOM) made the renderer screenshot that placeholder and
+              # report success, so Discord got a blank "Loading ..." PNG.
+              # Each give-up below is measured from the start of polling and
+              # stays inside the 24s readiness timeout. 0s disables a give-up:
+              # the renderer then waits on in-flight requests and a stable DOM
+              # until the readiness timeout, and a page that never loads ends
+              # as HTTP 408 (text-only alert) instead of a misleading image.
+              BROWSER_READINESS_PRIOR_WAIT: 1s
+              BROWSER_READINESS_TIMEOUT: 24s
+              BROWSER_READINESS_NETWORK_IDLE_TIMEOUT: 0s
+              BROWSER_READINESS_DOM_HASHCODE_TIMEOUT: 0s
+              BROWSER_READINESS_GIVE_UP_ON_FIRST_QUERY: 15s
+              BROWSER_READINESS_GIVE_UP_ON_ALL_QUERIES: 20s
+            # Chromium starts cold for each render. Reserve CPU during contention
+            # and account for the browser's working set (~570 MiB in a local
+            # single-panel test). Keep the same burst limits and one capture.
             resources:
               requests:
-                cpu: 50m
-                memory: 256Mi
-              limits:
                 cpu: 500m
-                memory: 768Mi
-            # The leader is near its memory ceiling and worker-04 is the small
-            # 3.2Gi node; this is the same placement rule the rest of the stack
-            # uses, minus the volume pinning it has no claim to need.
-            affinity:
-              nodeAffinity:
-                requiredDuringSchedulingIgnoredDuringExecution:
-                  nodeSelectorTerms:
-                    - matchExpressions:
-                        - key: kubernetes.io/hostname
-                          operator: In
-                          values:
-                            - k8s-worker-01
-                            - k8s-worker-02
-                            - k8s-worker-03
+                memory: 640Mi
+              limits:
+                cpu: "2"
+                memory: 1Gi
+            # The Pi pool hit the capture deadline. Use the amd64 worker where
+            # the pinned browser completed a panel render within that budget.
+            # Only this stateless Deployment moves. Grafana has a local PVC.
+            nodeSelector:
+              kubernetes.io/hostname: k8s-worker-05
           service:
             type: ClusterIP
             port: 80
@@ -629,7 +611,7 @@ spec:
     # there is no second log pipeline to keep in sync.
     - chart: loki
       repoURL: https://grafana.github.io/helm-charts
-      targetRevision: 7.7.0
+      targetRevision: 7.8.0
       helm:
         releaseName: loki
         valuesObject:

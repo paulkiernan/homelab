@@ -1,0 +1,30 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: coredns
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  sources:
+    # The bootstrap helmfile reads this first source's version, and both use the
+    # same values file, so a new cluster starts with what Argo CD then manages.
+    - repoURL: https://coredns.github.io/helm
+      chart: coredns
+      targetRevision: 1.50.10
+      helm:
+        releaseName: coredns
+        valueFiles:
+          - $values/kubernetes/bootstrap/values/coredns.yaml
+    - repoURL: https://github.com/paulkiernan/homelab
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

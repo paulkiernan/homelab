@@ -1,0 +1,81 @@
+---
+# One standalone proxy per reviewed HTTPS target, created by the existing
+# operator. It replaces externalName with a headless Service in its namespace.
+# Leave that field to the operator (see application.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: t3-home
+  namespace: tailscale
+  annotations:
+    tailscale.com/tailnet-fqdn: home.border-enigmatic.ts.net
+spec:
+  type: ExternalName
+  externalName: pending.invalid
+  ports:
+    - name: https
+      port: 443
+      protocol: TCP
+---
+# The operator's standalone proxy forwards at layer 3. The Service's ports
+# alone do not restrict traffic to its pod. Install this rule first and prune
+# it last. Only T3 can use these proxy pods, and only on HTTPS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3-app-checks
+  namespace: tailscale
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchLabels:
+      tailscale.com/managed: "true"
+      tailscale.com/parent-resource-type: svc
+      tailscale.com/parent-resource-ns: tailscale
+    matchExpressions:
+      - key: tailscale.com/parent-resource
+        operator: In
+        values: [t3-home]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agents
+          podSelector:
+            matchLabels:
+              app: t3code
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# Keep the public-internet exclusions in networkpolicy.yaml intact. Cilium
+# sees the proxy pod after the Service lookup, not a 100.64.0.0/10 peer.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t3-app-checks
+  namespace: agents
+spec:
+  podSelector:
+    matchLabels:
+      app: t3code
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tailscale
+          podSelector:
+            matchLabels:
+              tailscale.com/managed: "true"
+              tailscale.com/parent-resource-type: svc
+              tailscale.com/parent-resource-ns: tailscale
+            matchExpressions:
+              - key: tailscale.com/parent-resource
+                operator: In
+                values: [t3-home]
+      ports:
+        - protocol: TCP
+          port: 443
