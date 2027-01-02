@@ -372,6 +372,34 @@
       ],
     },
     {
+      // Keep patch updates while we verify the next minor against the
+      // installed Cilium and cert-manager versions. Remove both rules
+      // once the cluster is ready for Kubernetes 1.37.
+      matchDatasources: [
+        'docker',
+      ],
+      matchPackageNames: [
+        'ghcr.io/siderolabs/kubelet',
+      ],
+      allowedVersions: '/^v1\\.36\\./',
+    },
+    {
+      matchDatasources: [
+        'helm',
+      ],
+      matchDepNames: [
+        'cilium',
+        'cert-manager',
+      ],
+      matchUpdateTypes: [
+        'minor',
+        'major',
+      ],
+      prBodyNotes: [
+        'ℹ️ Kubernetes is held on 1.36 in `.github/renovate.json5`. Check whether this release supports Kubernetes 1.37. Once the installed versions of Cilium and cert-manager both support 1.37, remove the hold and this note. Upgrade Kubernetes one minor version at a time, starting with 1.37.',
+      ],
+    },
+    {
       matchDatasources: [
         'custom.talos-factory',
       ],
