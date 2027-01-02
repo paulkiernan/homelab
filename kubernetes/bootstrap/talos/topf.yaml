@@ -1,7 +1,7 @@
 ---
 # The Talos cluster, managed with topf (https://github.com/postfinance/topf).
 # topf builds each node's machine config from the patches in all/,
-# control-plane/ and node/<host>/, in that order. README.md has the layout and
+# the role directory and node/<host>/, in that order. README.md has the layout and
 # the tasks.
 clusterName: paulynomial
 clusterEndpoint: https://192.168.1.200:6443

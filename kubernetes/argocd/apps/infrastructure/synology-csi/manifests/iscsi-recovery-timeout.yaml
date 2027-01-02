@@ -42,6 +42,13 @@ spec:
                     values:
                       - k8s-leader-01
                       - k8s-worker-05
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [k8s-worker-01, k8s-worker-02, k8s-worker-03, k8s-worker-04]
+                  - key: homelab.local/iscsi
+                    operator: In
+                    values: ["true"]
       tolerations:
         - operator: Exists
       containers:

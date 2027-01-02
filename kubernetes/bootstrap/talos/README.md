@@ -11,6 +11,7 @@ the `talos:` tasks render the configuration and push it to the nodes.
 | `topf.yaml`         | The cluster: name, endpoint, Talos and Kubernetes versions, and the nodes       |
 | `secrets.sops.yaml` | The Talos secrets bundle (`talosctl gen secrets`), SOPS-encrypted               |
 | `all/`              | Patches for every node                                                          |
+| `worker/`           | iSCSI scheduling label for workers, applied after the image upgrade             |
 | `control-plane/`    | Patches for the control plane (k8s-leader-01)                                   |
 | `node/<host>/`      | Patches for one node (none yet)                                                 |
 | `schematics/`       | Image Factory schematics: `nuc.yaml` (amd64) and `rpi.yaml` (Raspberry Pi)      |
@@ -58,6 +59,53 @@ Merging changes nothing on the cluster. From the PR's branch:
 
 Then merge, so `topf.yaml` matches the cluster. Until then, `task talos:apply` would push the
 new versions to the nodes without the upgrade checks.
+
+## Enabling iSCSI on Pi workers
+
+The Pi schematic keeps the Raspberry Pi overlay and OLED settings and adds
+`siderolabs/iscsi-tools`. The worker patch declares `homelab.local/iscsi=true`.
+**Apply the patch only after verifying the extension on the running node.**
+The label is an operator assertion. It does not detect a loaded extension.
+The CSI node and recovery timeout DaemonSets require it on workers 01–04.
+The existing amd64 nodes remain eligible without the label.
+
+Before merging the worker rollout, use the committed PR checkout on a trusted
+LAN workstation. Check NAS capacity and cluster headroom. Prepare one Pi at a
+time, starting with worker-01. Substitute its host and IP from `topf.yaml` for
+each subsequent Pi. Avoid an unfiltered `task talos:apply` during this rollout.
+
+```sh
+task talos:nodes
+task talos:upgrade node=k8s-worker-01 -- --submit-to-factory --dry-run
+task talos:upgrade node=k8s-worker-01 -- --submit-to-factory
+talosctl --talosconfig kubernetes/bootstrap/talos/clusterconfig/talosconfig -n 192.168.1.201 get extensions
+talosctl --talosconfig kubernetes/bootstrap/talos/clusterconfig/talosconfig -n 192.168.1.201 services
+```
+
+The factory flag registers the public schematic so its installer can be
+pulled. Even at the same Talos version a changed schematic needs a reboot.
+Confirm the Pi is Ready, `iscsi-tools` is installed, and the iscsid extension
+service is healthy. Stop if a drain is blocked, the service fails or the
+diff below includes unexpected changes. Then apply the node label.
+
+```sh
+task talos:diff node=k8s-worker-01
+task talos:apply node=k8s-worker-01
+kubectl get nodes -L homelab.local/iscsi
+```
+
+Repeat on 02–04. Worker-04 can use iSCSI but stays out of the T3 pool due
+to its memory budget. After merge, wait for both DaemonSets to become Ready
+on all prepared nodes. Check `kubectl -n synology-csi get pods -o wide` and
+`kubectl get csinodes` before [linking workers](../../argocd/apps/workloads/t3code/RUNBOOK.md#linked-worker-pilot).
+If merged before host preparation, unlabeled Pis remain excluded and T3
+workers may be Pending. Complete host preparation before admitting work.
+
+To remove support, first retire or relocate every iSCSI consumer on the Pi
+and confirm detachment. Revert its CSI eligibility in Git, verify the node
+plugin and timeout pod are gone, then remove the label via the machine config
+and restore the previous schematic with a node-scoped upgrade. Do not remove
+iSCSI tools from an attached node.
 
 ## Kept as they were
 

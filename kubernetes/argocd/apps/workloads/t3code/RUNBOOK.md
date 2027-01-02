@@ -8,7 +8,7 @@ phone app, the T3 desktop app, or a browser at
 | What | Where |
 | --- | --- |
 | Image | Private repository `paulkiernan/t3code-image` (Dockerfile, entrypoint, managed policy), built by hand into private `ghcr.io/paulkiernan/t3code-image` and deployed by digest |
-| Manifests | `manifests/` here, synced by ArgoCD into namespace `agents` |
+| Manifests | `pilot/` includes `manifests/` and [three linked workers](#linked-worker-pilot) in namespace `agents` |
 | Pod | Deployment `t3code`, 1 replica, Recreate, normally on `k8s-worker-05` |
 | Home directory | PVC `t3code-home`, 100 Gi thin iSCSI LUN on the NAS (`infrastructure/synology-csi`), mounted at `/home/agent` |
 | Backups | CronJob `db-backup`, 05:25 UTC, to `/volume1/kubernetes-pvs/db-backups/t3code` on the NAS, 30 days |
@@ -33,7 +33,7 @@ Keep deployment authority and administrative credentials outside this pod.
   allows it:
   - Inbound: the Tailscale proxy on port 3773 and the monitoring namespace’s Alloy metrics collector on 9187.
   - Outbound: CoreDNS, the public internet, the diagnostics service over mutual
-    TLS on TCP 8443 and [approved app proxies](#checking-deployed-apps) on TCP 443.
+    TLS on TCP 8443, the worker HTTPS proxy on TCP 8443 and [approved app proxies](#checking-deployed-apps) on TCP 443.
   - Denied outbound: 10/8, 172.16/12, 192.168/16 (LAN, NAS, nodes, router),
     100.64/10 (the tailnet) and 169.254/16. Other pods and Services remain blocked.
   - `manifests/app-checks.yaml` limits app traffic on both the T3 pod and
@@ -95,7 +95,7 @@ An empty graph means unknown. The primary also needs 10m CPU and 32 MiB
 for the activity exporter, capped at 100m and 64 MiB.
 
 The first four panels and both notifications cover only the primary.
-Agent CPU, memory, readiness and restarts include the optional worker.
+Agent CPU, memory, readiness and restarts include the workers.
 The sidecar reads the [v0.1.17 projections](https://github.com/pingdotgg/t3code/blob/v0.1.17/packages/contracts/src/orchestrationV2.ts)
 through SQLite in read-only mode on the same node. The home mount is
 read-only, but the exporter can read its contents. It returns five numbers
@@ -122,48 +122,118 @@ the exporter changes through a reviewed PR and verify the original one-container
 pod is Ready. Follow the [alert rollback steps](../../monitoring/local-monitoring/ALERTS.md#t3-code-capacity)
 before removing the Grafana rules.
 
-## Second environment pilot
+## Linked worker pilot
 
-The default Argo CD source ends in `/manifests`. Only the selected source
-is deployed. The pilot keeps every primary resource intact and adds a
-separate T3 server, 20 GiB RWO claim and Tailscale address. The worker gets
-no primary GitHub token, diagnostics certificate, app proxies or home.
-Treat this as disposable. The nightly backup covers only the primary.
-Use a public test repo and a separate provider sign-in. Leave browser
-testing on the primary because this pilot keeps the browser sandbox enabled.
+Keep the conversation on the primary. The repository instructions let it
+delegate independent work to linked T3 environments when useful. A child
+runs on the chosen worker, and T3 returns the result to the parent. Follow
+the child live from the parent. Its full history and uncommitted files stay
+on its own disk. Git carries changes between hosts. Scheduling a replacement
+pod does not guarantee that an interrupted model turn will resume.
 
-1. Check the dashboard and `kubectl -n synology-csi get pods -o wide`.
-   The worker requires amd64 and a colocated iSCSI recovery DaemonSet pod.
-   It excludes the primary host and prefers non-control-plane nodes. Only
-   the control plane qualifies today. Leave the pilot off unless a full core
-   and 2 GiB are spare through peak usage with room for system services.
-   These are both requests and limits. No new hardware is provisioned.
-2. In a reviewed PR change only the source suffix in this app's
-   `application.yaml` from `/manifests` to `/pilot`. Check tailnet grants for
-   the new device before use. After auto-sync, verify
-   `kubectl -n agents get pods,pvc,ingress -o wide`. Expect distinct nodes,
-   two bound claims and two private addresses. If Pending, check scheduling
-   events instead of weakening affinity or increasing privileges.
-3. From a trusted workstation pair the second environment directly.
-   Keep the one-use link on the device. Do not copy the primary's credentials.
+```text
+phone → primary T3 ┬─ HTTPS → t3code-worker-0 → home-t3code-worker-0
+                   ├─ HTTPS → t3code-worker-1 → home-t3code-worker-1
+                   └─ HTTPS → t3code-worker-2 → home-t3code-worker-2
+```
+
+Each StatefulSet ordinal gets one retained 8 GiB Synology RWO claim and a
+stable DNS address under the headless Service. T3 stores the worker identity
+and login in its home. A replacement pod mounts the same LUN even on a
+different eligible Pi. The [native link](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/remote-access.md#link-another-environment)
+targets the ordinal's HTTPS address on 8443. Never pair the pooled Service
+name, scale past three without extending DNS certificates and setup, or
+mount a worker's home in another server.
+
+### Bring up the workers
+
+1. Before merging, follow [Pi iSCSI preparation](../../../../bootstrap/talos/README.md#enabling-iscsi-on-pi-workers)
+   from a trusted LAN workstation. Check NAS space and headroom on workers
+   01–03. Placement prefers different hosts but allows sharing during a
+   drain. Each pod requests 510m CPU, 1040 MiB RAM and 2 GiB ephemeral
+   storage. Allow space for image pulls and unpacking. Finish busy threads
+   and run `task t3code:backup`. The primary restarts once to load worker TLS
+   trust. The CSI DaemonSet affinity change also rolls the existing node pods.
+2. After auto-sync verify the CSI pods and the worker StatefulSet.
 
    ```sh
-   task t3code:pair T3_DEPLOYMENT=deploy/t3code-worker T3_URL=https://t3-worker.border-enigmatic.ts.net label=pilot
-   task t3code:shell T3_DEPLOYMENT=deploy/t3code-worker
+   kubectl -n synology-csi get pods -o wide
+   kubectl get csinodes
+   kubectl -n agents get pods,pvc,svc,certificate -o wide
+   kubectl get volumeattachments
    ```
 
-4. Add the same Git remote and provider to both environments. On web or
-   desktop enable [Settings → Environments → Load balancing](https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/remote-access.md#balance-new-threads-across-machines).
-   Start with the worker set to **Less often**. Run `hostname` and
-   `git status --short` in a separate worktree on each machine, then start an
-   automatic thread and check placement. A phone can select the paired
-   environment directly. No server-to-server access is opened. Running threads
-   stay on their host. Carry changes between hosts with Git.
-5. To stop taking work, select **Manual only**. Finish or export work, log out
-   and revoke worker pairings. Revert the path to `/manifests` via PR. Check
-   the worker pod and ingress disappear. Pruning the worker claim is disabled
-   to protect data. Expect it to remain OutOfSync until deliberately retained
-   in Git or retired by an administrator. Its NAS LUN has Retain policy.
+   Expect one Ready primary, three Ready workers, four distinct bound homes
+   and a Ready certificate. Check the node label, CSI registration, scheduling
+   events and NAS sessions for Pending pods. Wait for all three when linking
+   the pool, or use `worker=0` for a single ready ordinal.
+
+3. From the workstation run `task t3code:shell T3_DEPLOYMENT=pod/t3code-worker-0`.
+   In the worker shell sign into Codex independently and add the same public
+   project as on the primary. Keep device codes private. Repeat for ordinals
+   1 and 2 with their respective pod names.
+
+   ```sh
+   codex login --device-auth
+   codex login status
+   mkdir -p ~/code
+   git clone https://github.com/paulkiernan/homelab.git ~/code/homelab
+   t3 project add ~/code/homelab
+   exit
+   ```
+
+4. On the workstation run `task t3code:worker-link`. The task sends a
+   two-minute, single-use pairing code via stdin for each missing link,
+   then checks for three distinct reachable identities with
+   `approval-required` access. Rerunning it skips existing addresses and
+   reports stale links or unexpected permissions. It grants no reverse link.
+   Inspect with `kubectl -n agents exec deploy/t3code -- t3 environment list`.
+5. Try a parallel review from the original homelab conversation.
+
+   > Ask each linked worker for a different read-only check of the T3
+   > manifests using Codex in a separate worktree. Return each hostname,
+   > architecture, commit and finding here. Do not edit or push.
+
+   Expect three different worker names and `aarch64` on the Pis. A remote
+   worktree starts from the worker project's default branch. Supply a
+   fetchable commit or patch for unpublished work. If a permission prompt
+   needs direct interaction use a workstation with
+   `kubectl -n agents port-forward pod/t3code-worker-0 13773:3773`.
+   In another terminal run
+   `task t3code:pair T3_DEPLOYMENT=pod/t3code-worker-0 T3_URL=http://127.0.0.1:13773 label=operator`.
+   Substitute the right ordinal, open the one-use URL locally and close the
+   forward afterwards.
+
+### Moves, maintenance and rollback
+
+- During the next planned drain, record the worker's T3 environment ID,
+  pod node and PVC-to-PV binding before and after. Confirm the old volume
+  detached, the new pod is Ready and the same link answers a fresh task
+  without pairing. If the old node is unreachable, fence it and verify NAS
+  sessions before recovery. Never force-delete a potentially live writer
+  or force-detach its LUN. A stale attachment can delay rescheduling.
+- Workers have no Ingress, primary token, diagnostics or Kubernetes API
+  credential. Only the primary can reach worker HTTPS. Public HTTPS and
+  cluster DNS support release downloads, Git and Codex. Keep sensitive work
+  on the primary. The nightly backup covers only the primary. Keep worker
+  changes in Git. NAS downtime affects all four environments.
+- Keep `pilot/install.sh` aligned with the primary T3 version. Verify release
+  hashes on both architectures. Each new pod downloads T3 and Codex.
+  cert-manager issues one self-signed leaf covering the three pod names.
+  Only the nginx sidecars mount the shared private key. The primary loads
+  the public leaf via `NODE_EXTRA_CA_CERTS`. Check the certificate's
+  `status.renewalTime` and restart the primary and workers via a reviewed
+  pod-template change after renewal or replacement. Never disable verification.
+- Links expire after 30 inactive days. If an identity changes, investigate
+  the claim and sessions first. After verifying the worker, run
+  `t3 environment unlink <environment-id>` in the primary shell, revoke stale
+  sessions on the worker and rerun the workstation task for that ordinal.
+- To roll back, finish or export work, unlink while reachable, revoke operator
+  sessions and run `codex logout` on each worker. Restore the Argo CD source
+  suffix to `/manifests` by PR. Verify the primary and backup remain healthy
+  and the workers and routes disappear. The claims and LUNs are retained.
+  Verify detachment before reverting Pi storage support. Retire unwanted
+  volumes separately after confirming data is safe to discard.
 
 ## Recover the primary on another host
 
@@ -311,13 +381,13 @@ Build the image first ([Upgrading](#upgrading)). Merging to `main` then does two
 things:
 
 1. ArgoCD syncs `synology-csi` (wave 1), then `t3code` (wave 2).
-2. The PVC binds once the pod is scheduled.
+2. Each home claim binds once its pod is scheduled.
 
 Check it:
 
 ```sh
 kubectl get applications -n argocd synology-csi t3code
-kubectl -n synology-csi get pods            # controller + one node pod on worker-05
+kubectl -n synology-csi get pods            # controller and node plugin on each prepared host
 kubectl -n agents get pvc,pods
 curl -sf https://t3.border-enigmatic.ts.net/.well-known/t3/environment && echo up
 ```

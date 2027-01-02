@@ -43,6 +43,15 @@ tasks:
       - msg: The T3 Code deployment isn't running
         sh: kubectl -n {{.T3_NAMESPACE}} get {{.T3_DEPLOYMENT}}
 
+  worker-link:
+    desc: Link all three T3 workers or just worker=0, 1 or 2 (trusted workstation)
+    preconditions:
+      - sh: command -v kubectl && command -v jq
+        msg: Install kubectl and jq
+    env:
+      T3_WORKER: '{{.worker | default "all"}}'
+    cmd: bash {{.ROOT_DIR}}/kubernetes/argocd/apps/workloads/t3code/worker-link.sh
+
   sessions:
     desc: List the devices and browsers paired with T3 Code
     cmd: kubectl -n {{.T3_NAMESPACE}} exec {{.T3_DEPLOYMENT}} -- t3 auth session list

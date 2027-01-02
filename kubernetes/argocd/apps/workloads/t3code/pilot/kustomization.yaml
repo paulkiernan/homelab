@@ -1,17 +1,46 @@
 ---
-# Opt in by changing the Argo CD source path. Never reuse the primary home.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../manifests
   - worker.yaml
-replacements:
-  - source:
+  - link.yaml
+configMapGenerator:
+  - name: t3-worker-runtime
+    namespace: agents
+    files:
+      - install.sh
+      - policy.json
+  - name: t3-worker-proxy
+    namespace: agents
+    files:
+      - nginx.conf
+patches:
+  # Only the public, non-CA worker certificate goes to the primary. An
+  # unavailable certificate must never keep the main conversation offline.
+  - patch: |-
+      apiVersion: apps/v1
       kind: Deployment
-      name: t3code
-      fieldPath: spec.template.spec.containers.[name=t3code].image
-    targets:
-      - select:
-          kind: Deployment
-          name: t3code-worker
-        fieldPaths: [spec.template.spec.containers.0.image]
+      metadata:
+        name: t3code
+        namespace: agents
+      spec:
+        template:
+          spec:
+            containers:
+              - name: t3code
+                env:
+                  - name: NODE_EXTRA_CA_CERTS
+                    value: /etc/t3-worker/tls.crt
+                volumeMounts:
+                  - name: worker-trust
+                    mountPath: /etc/t3-worker
+                    readOnly: true
+            volumes:
+              - name: worker-trust
+                secret:
+                  secretName: t3-worker-tls
+                  optional: true
+                  items:
+                    - key: tls.crt
+                      path: tls.crt

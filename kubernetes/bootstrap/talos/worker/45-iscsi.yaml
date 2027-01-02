@@ -1,0 +1,7 @@
+---
+# Apply only after the worker has booted its iscsi-tools schematic.
+# Existing amd64 storage nodes remain independently allowlisted.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  homelab.local/iscsi: "true"

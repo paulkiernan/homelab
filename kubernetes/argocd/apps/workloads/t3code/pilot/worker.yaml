@@ -1,27 +1,26 @@
 ---
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: t3code-worker-home
-  namespace: agents
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
-spec:
-  accessModes: [ReadWriteOnce]
-  storageClassName: synology-iscsi
-  resources:
-    requests:
-      storage: 20Gi
----
+# Each ordinal owns a stable DNS name and its own retained Synology LUN.
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: t3code-worker
   namespace: agents
 spec:
-  replicas: 1
-  strategy:
-    type: Recreate
+  serviceName: t3code-worker
+  replicas: 3
+  podManagementPolicy: Parallel
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  volumeClaimTemplates:
+    - metadata:
+        name: home
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: synology-iscsi
+        resources:
+          requests:
+            storage: 8Gi
   selector:
     matchLabels:
       app: t3code-worker
@@ -29,40 +28,35 @@ spec:
     metadata:
       labels:
         app: t3code-worker
+      annotations:
+        kubectl.kubernetes.io/default-container: t3code
     spec:
-      hostname: t3code-worker
       serviceAccountName: t3code
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 60
       nodeSelector:
-        kubernetes.io/arch: amd64
+        kubernetes.io/os: linux
+        homelab.local/iscsi: "true"
       affinity:
         nodeAffinity:
-          # Never occupy the primary's node, even when it is down.
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
+                  # Leave the smallest Pi, primary and control plane free.
                   - key: kubernetes.io/hostname
-                    operator: NotIn
-                    values: [k8s-worker-05]
+                    operator: In
+                    values: [k8s-worker-01, k8s-worker-02, k8s-worker-03]
+        # Prefer a Pi per worker. Allow a second worker on a healthy Pi
+        # with spare capacity when another is drained.
+        podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100
-              preference:
-                matchExpressions:
-                  - key: node-role.kubernetes.io/control-plane
-                    operator: DoesNotExist
-        # This DaemonSet follows the iSCSI node plugin allowlist. Only the
-        # control plane qualifies today. Check headroom before opting in.
-        podAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - namespaces: [synology-csi]
-              labelSelector:
-                matchLabels:
-                  app: iscsi-recovery-timeout
-              topologyKey: kubernetes.io/hostname
-      imagePullSecrets:
-        - name: dockerconfigjson-github-com
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: t3code-worker
+                topologyKey: kubernetes.io/hostname
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -71,19 +65,46 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: install
+          # Multi-platform index. The full Debian image includes curl, tar, Git and a non-root user.
+          image: &base docker.io/library/node:24.24.0-trixie@sha256:d1ad65ef0c4244223de9fb5fb5752cf756231585484fd1de67e1d66e156ca4c5
+          command: [/bin/sh, /config/install.sh]
+          workingDir: /opt/worker
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 250m, memory: 128Mi, ephemeral-storage: 1Gi}
+            limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 2Gi}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: runtime
+              mountPath: /opt/worker
       containers:
         - name: t3code
-          image: replaced-by-kustomize.invalid/t3code
+          image: *base
+          workingDir: /home/node
+          # Headless T3 prints a pairing link and QR code to stdout on boot.
+          # Keep stderr for diagnostics. Only mint links through the admin task.
+          command: [/bin/sh, -c, "exec /usr/local/bin/t3 serve --host 0.0.0.0 --port 3773 >/dev/null"]
+          env:
+            - name: HOME
+              value: /home/node
+            - name: T3CODE_TELEMETRY_ENABLED
+              value: "false"
           ports:
             - name: http
               containerPort: 3773
-          env:
-            - name: T3CODE_TELEMETRY_ENABLED
-              value: "false"
           startupProbe:
             httpGet: &health
               path: /.well-known/t3/environment
               port: http
+            timeoutSeconds: 5
             periodSeconds: 5
             failureThreshold: 60
           readinessProbe:
@@ -94,95 +115,72 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
           resources:
-            requests: {cpu: "1", memory: 2Gi}
-            limits: {cpu: "1", memory: 2Gi}
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
+            requests: {cpu: 500m, memory: 1Gi, ephemeral-storage: 2Gi}
+            limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 3Gi}
+          securityContext: *restricted
           volumeMounts:
+            - name: runtime
+              mountPath: /opt/worker
+              readOnly: true
+            - name: runtime
+              subPath: launcher
+              mountPath: /usr/local/bin/t3
+              readOnly: true
+            - name: runtime
+              subPath: codex
+              mountPath: /usr/local/bin/codex
+              readOnly: true
+            - name: config
+              subPath: policy.json
+              mountPath: /etc/t3code/policy.json
+              readOnly: true
             - name: home
-              mountPath: /home/agent
+              mountPath: /home/node
             - name: tmp
               mountPath: /tmp
-              subPath: tmp
-            - name: tmp
-              mountPath: /var/tmp
-              subPath: var-tmp
+        - name: https
+          image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+          command: [/usr/sbin/nginx, -g, "daemon off;", -e, stderr]
+          ports:
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /.well-known/t3/environment
+              port: https
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          securityContext: *restricted
+          volumeMounts:
+            - name: proxy
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            - name: proxy-tmp
+              mountPath: /tmp
       volumes:
-        - name: home
-          persistentVolumeClaim:
-            claimName: t3code-worker-home
-        - name: tmp
+        - name: config
+          configMap:
+            name: t3-worker-runtime
+        - name: runtime
           emptyDir:
             sizeLimit: 2Gi
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: t3code-worker
-  namespace: agents
-spec:
-  selector:
-    app: t3code-worker
-  ports:
-    - name: http
-      port: 80
-      targetPort: http
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: t3code-worker
-  namespace: agents
-  annotations:
-    tailscale.com/hostname: t3-worker
-spec:
-  ingressClassName: tailscale
-  defaultBackend:
-    service:
-      name: t3code-worker
-      port:
-        number: 80
-  tls:
-    - hosts: [t3-worker]
----
-# Namespace default-deny still applies. No diagnostics, app or primary access.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: t3code-worker
-  namespace: agents
-spec:
-  podSelector:
-    matchLabels:
-      app: t3code-worker
-  policyTypes: [Ingress, Egress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: tailscale
-          podSelector:
-            matchLabels:
-              tailscale.com/parent-resource-ns: agents
-              tailscale.com/parent-resource: t3code-worker
-      ports:
-        - port: 3773
-          protocol: TCP
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
-      ports:
-        - {protocol: UDP, port: 53}
-        - {protocol: TCP, port: 53}
-    - to:
-        - ipBlock:
-            cidr: 0.0.0.0/0
-            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: proxy
+          configMap:
+            name: t3-worker-proxy
+        - name: tls
+          secret:
+            secretName: t3-worker-tls
+            defaultMode: 0440
+        - name: proxy-tmp
+          emptyDir:
+            sizeLimit: 128Mi

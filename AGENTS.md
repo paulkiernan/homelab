@@ -19,7 +19,7 @@ This repository is a personal "homelab" setup that serves multiple objectives:
     `kubernetes/bootstrap/helmfile.yaml.gotmpl` installs them only on a new cluster, and reads their versions from the ArgoCD Applications
   - **Networking**: MetalLB (LoadBalancer), Cloudflared, External-DNS
   - **Storage**: NFS subdir external provisioner (`nas-nfs`, default);
-    Synology CSI (`synology-iscsi`, an iSCSI LUN per PVC on the NAS, ReadWriteOnce, for SQLite/git-heavy workloads; only k8s-leader-01 and k8s-worker-05 have the iscsi-tools Talos extension so far);
+    Synology CSI (`synology-iscsi`, an iSCSI LUN per PVC on the NAS, ReadWriteOnce, for SQLite/git-heavy workloads; Pi workers require the iscsi-tools image upgrade before applying the Talos iSCSI label);
     OpenEBS hostpath (`openebs-hostpath`)
   - **Database**: PostgreSQL (CloudNativePG operator)
   - **Security**: cert-manager, SOPS operator for secrets
@@ -35,6 +35,16 @@ This repository is a personal "homelab" setup that serves multiple objectives:
 - **Dashboard**: Hajimari
 
 ## Development Workflow
+
+### T3 Code delegation
+
+From the primary T3 conversation, proactively delegate independent research, implementation, testing and review tasks
+when parallel work would save time. Choose what to delegate without asking for confirmation each time.
+Prefer a reachable linked T3 worker with the right project, tools and access. Continue locally if none is suitable.
+
+Use a separate worktree for parallel edits. Give the worker the relevant commit or patch and a clear scope.
+Never send credentials or private data in a delegated task. Respect the worker's approval settings and any task-specific user instructions.
+Keep coordination, verification, final integration and the response to the user in the primary conversation.
 
 ### Commit messages
 
@@ -80,6 +90,7 @@ task --list
 - `task t3code:logs` - Follow the T3 Code server's logs
 - `task t3code:backup` - Back up T3's database and home now, before an upgrade
 - `task t3code:check-app -- home [--preview]` - Check the deployed Home UI over HTTPS from T3 or open its local GET/HEAD preview after sync
+- `task t3code:worker-link` - Link three persistent workers from a trusted workstation after sync, or pass `worker=0`, `1` or `2` for one
 - `task t3code:capacity-test` - Check T3 metrics and worker isolation offline
 - `task t3code:check-app-test` - Test the app routing rules and preview offline
 - `task t3code:metrics -- cluster` or `task t3code:metrics -- couchdb [15m|1h|6h]` - Read fixed Grafana data source metrics from T3. Use `-- --help` for all targets. Null means unknown.
